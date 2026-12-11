@@ -35,8 +35,8 @@
   const PADRAO = {
     /* mídia */
     fps: 30,
-    largura: 1280,
-    altura: 720,
+    largura: 1080,           // iPhone XS selfie (1080×1920) por padrão
+    altura: 1920,
     limiteSensor: 1600,      // teto do canvas do sensor (Vivaldi não gosta de 4K por quadro)
     overscan: 0.04,          // 4% de folga p/ o tremor nunca revelar borda
     jpegQualidade: 0.9,
@@ -63,6 +63,7 @@
        a foto é enviada direto ao fluxo do SDK. */
     qualidadeAutomatica: true,       // ajusta a saída p/ proporção de celular ao injetar imagem
     perfilAutomatico: '1080x1920',   // perfil aplicado automaticamente (iPhone XS selfie)
+    modeloCamera: 'iPhone XS',       // câmera simulada padrão (frontal/selfie)
     envioAutomatico: false,          // NÃO envia sozinho: fica em prévia/ajuste até clicar em Enviar
     envioAtrasoMs: 700,              // mantido p/ compatibilidade (só usado se envioAutomatico=true)
 
@@ -104,7 +105,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.9.2';
+  const FD_VERSION = '3.9.3';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -318,6 +319,9 @@
 
   /* ═══ 4 · MOTOR CMOS (o pipeline de imagem) ═══ */
 
+  /* True enquanto só há o placeholder — o SDK NÃO recebe o stream até haver mídia real. */
+  let aguardandoMidia = true;
+
   class MotorCMOS {
     constructor() {
       this.largura = CONFIG.largura;
@@ -402,6 +406,7 @@
       ctx.fillText('escolha uma foto ou um vídeo', w / 2, h * 0.58);
 
       this.fonte = { tipo: 'placeholder', el: null, nome: 'sensor de espera', largura: w, altura: h };
+      aguardandoMidia = true;
     }
 
     /** Aceita File/Blob, <img>, <video>, MediaStream ou URL. */
@@ -456,6 +461,7 @@
 
       this._montarSensor();
       this.panX = 0; this.panY = 0; this.zoom = 1;
+      aguardandoMidia = false;
       log((this.fonte.tipo === 'video' ? '🎬 [1/5] vídeo carregado' : '📷 [1/5] foto selecionada') +
           ': ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
           (this.fonte.tipo === 'video' ? ' · loop contínuo (áudio mudo)' : ' · imagem'));
@@ -1512,7 +1518,7 @@
     raiz.innerHTML = [
       '<div class="fd-head" data-fd-head>',
       '  <span class="fd-dot"></span>',
-      '  <span class="fd-titulo">Fluxo Digital 🔥<small>v' + FD_VERSION + ' · fluxo de mídia</small></span>',
+      '  <span class="fd-titulo">Fluxo Digital 🔥<small>v' + FD_VERSION + ' · ' + CONFIG.modeloCamera + ' · selfie</small></span>',
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
       '<div class="fd-faixa">',
@@ -1865,6 +1871,7 @@
         return;
       }
 
+      if (aguardandoMidia) return;   // aguarda a mídia real — não injeta o placeholder no SDK
       if (Stream.anexar(melhor)) {
         melhor.setAttribute('data-fd-injetado', '1');
         const mudou = melhor !== this.ultimoAlvo;
@@ -2897,7 +2904,7 @@
         } catch (e) { return null; }
       };
       const snapshotRemoto = () => ({
-        versao: FD_VERSION, ts: Date.now(),
+        versao: FD_VERSION, modeloCamera: CONFIG.modeloCamera, ts: Date.now(),
         etapa: FluxoEstado.etapa, detalhe: FluxoEstado.detalhe,
         sdkCarregando: sdkCarregando,
         painelOculto: painel.raiz.classList.contains('fd-oculto'),

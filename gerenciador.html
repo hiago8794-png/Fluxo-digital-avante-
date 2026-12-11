@@ -184,7 +184,7 @@
     $('fluxo').textContent =
       'etapa: ' + (e.etapa || '—') + (e.detalhe ? ' · ' + e.detalhe : '') + '\n' +
       'fps ' + (m.fps || 0) + ' · quadros ' + (m.quadros || 0) + ' · zoom ' + fmt(m.zoom || 1) + ' · rot ' + (m.rotacao || 0) + '\n' +
-      'resolução ' + (m.resolucao || '?') + '\n' +
+      'câmera ' + (e.modeloCamera || '—') + ' · ' + (m.resolucao || '?') + '\n' +
       (e.midia ? 'mídia: ' + e.midia.nome + ' (' + e.midia.tipo + ')\n' : 'mídia: nenhuma\n') +
       'alvo SDK: ' + (e.alvoSDK || '—') + '\n' +
       'rede: ' + (e.redeResumo ? e.redeResumo.interceptados + ' inter · ' + e.redeResumo.passagens + ' pass · ' + e.redeResumo.telemetrias + ' telem' : '—') + '\n' +
