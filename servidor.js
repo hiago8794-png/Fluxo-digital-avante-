@@ -33,7 +33,9 @@ const REMOTO_TOKEN = crypto.randomBytes(18).toString('hex');
 const remoto = {
   estado: null,
   comandos: [],
-  proxId: 1
+  proxId: 1,
+  midia: null,
+  proxMidiaId: 1
 };
 
 function lerCorpo(req, limite, cb) {
@@ -217,6 +219,39 @@ const server = http.createServer((req, res) => {
       if (remoto.comandos.length > 200) remoto.comandos.shift();
       respJSON(res, 200, { ok: true, id: cmd.id }, 'comando ' + (cmd.acao || '?') + ' → id ' + cmd.id);
     });
+  }
+
+  /* ── mídia injetada pelo PC (o celular baixa e usa) ── */
+  if (caminho === '/fluxo-digital/remoto/midia') {
+    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' }, 'não autorizado');
+    if (req.method === 'POST') {
+      return lerCorpo(req, 60 * 1024 * 1024, (erro, buf) => {
+        if (erro) return respJSON(res, 413, { ok: false, erro: 'mídia grande demais' }, 'mídia grande demais');
+        if (!buf || !buf.length) return respJSON(res, 400, { ok: false, erro: 'mídia vazia' }, 'mídia vazia');
+        let nome = 'midia-remota';
+        try {
+          const u = new URL(req.url, 'http://localhost');
+          const n = u.searchParams.get('nome');
+          if (n) nome = String(n).slice(0, 120);
+        } catch (e) {}
+        const tipo = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim() || 'application/octet-stream';
+        const id = 'm' + remoto.proxMidiaId++;
+        remoto.midia = { id: id, nome: nome, tipo: tipo, bytes: buf, criado: Date.now() };
+        respJSON(res, 200, { ok: true, id: id, nome: nome, tipo: tipo, bytes: buf.length }, 'mídia salva · ' + nome + ' · ' + buf.length + ' bytes');
+      });
+    }
+    const m = remoto.midia;
+    if (!m) return respJSON(res, 404, { ok: false, erro: 'nenhuma mídia disponível' }, 'sem mídia');
+    res.fdResumo = 'mídia ' + m.nome + ' · ' + m.bytes.length + ' bytes';
+    res.writeHead(200, {
+      'content-type': m.tipo,
+      'content-length': m.bytes.length,
+      'cache-control': 'no-store',
+      'x-fluxo-digital-midia': '1',
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': '*'
+    });
+    return res.end(m.bytes);
   }
 
   /* estático — nunca sai da raiz */

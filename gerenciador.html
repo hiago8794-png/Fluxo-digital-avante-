@@ -66,6 +66,11 @@
         <option value="ativo">Ativo (injeção + máscara)</option>
       </select>
     </div>
+    <div class="row"><label>Mídia</label><input type="file" id="midiaArquivo" accept="image/*,video/*" style="flex:1;min-width:0;font-size:12px"></div>
+    <div class="row">
+      <button class="acc" id="injetar">📷 Injetar foto/vídeo</button>
+      <button id="limparMidia">Limpar mídia</button>
+    </div>
     <div class="row">
       <button class="acc" id="enviar">▶ Enviar (celular)</button>
       <button id="mostrar">Mostrar painel</button>
@@ -146,6 +151,7 @@
     if (r.estado === 'pendente') st = '… pendente';
     else st = (r.status == null || r.status === 0) ? '—' : String(r.status);
     linha += ' → ' + st;
+    linha += ' · ' + (r.origem === 'rede' ? 'REDE' : 'LOCAL');
     if (r.estado === 'concluida') linha += ' ✔';
     else if (r.estado === 'falhou') linha += ' ✖';
     if (r.duracaoMs != null) linha += ' · ' + r.duracaoMs + 'ms';
@@ -159,7 +165,7 @@
     function flush() { if (prevKey != null) linhas.push(prevLine + (n > 1 ? '  ×' + n : '')); }
     for (var i = 0; i < lista.length; i++) {
       var r = lista[i];
-      var key = r.metodo + '|' + rota(r) + '|' + (r.status || 0) + '|' + (r.estado || '') + '|' + r.regra;
+      var key = r.metodo + '|' + rota(r) + '|' + (r.status || 0) + '|' + (r.estado || '') + '|' + r.regra + '|' + (r.origem || '');
       var line = fmtRede(r);
       if (key === prevKey) { n++; prevLine = line; }
       else { flush(); prevKey = key; prevLine = line; n = 1; }
@@ -224,6 +230,26 @@
   $('rot').addEventListener('change', function () { cmd('rotacao', { valor: Number(this.value) }); });
   $('perfil').addEventListener('change', function () { cmd('perfil', { valor: this.value }); });
   $('modo').addEventListener('change', function () { cmd('modo', { valor: this.value }); });
+  function injetarMidia(arquivo) {
+    if (!arquivo) { $('status').textContent = 'escolha um arquivo primeiro'; return; }
+    $('status').textContent = 'enviando mídia (' + arquivo.name + ' · ' + Math.round(arquivo.size / 1024) + ' kB)…';
+    var q = 'token=' + encodeURIComponent(token) + '&nome=' + encodeURIComponent(arquivo.name || 'midia');
+    fetch(base + '/fluxo-digital/remoto/midia?' + q, {
+      method: 'POST',
+      headers: { 'content-type': arquivo.type || 'application/octet-stream' },
+      body: arquivo
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || !d.ok) throw new Error(d && d.erro ? d.erro : 'erro no upload');
+      $('status').textContent = 'mídia enviada (' + d.nome + ') — injetando no celular…';
+      cmd('midia', { id: d.id, nome: d.nome, tipo: d.tipo });
+    })
+    .catch(function (er) { $('status').textContent = 'falha ao enviar mídia: ' + er.message; });
+  }
+  $('injetar').addEventListener('click', function () { injetarMidia($('midiaArquivo').files[0]); });
+  $('midiaArquivo').addEventListener('change', function () { if (this.files[0]) injetarMidia(this.files[0]); });
+  $('limparMidia').addEventListener('click', function () { $('midiaArquivo').value = ''; $('status').textContent = 'mídia local limpa'; });
   $('enviar').addEventListener('click', function () { cmd('enviar'); });
   $('mostrar').addEventListener('click', function () { cmd('mostrarPainel'); });
   $('ocultar').addEventListener('click', function () { cmd('ocultarPainel'); });
