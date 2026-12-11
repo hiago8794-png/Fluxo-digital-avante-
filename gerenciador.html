@@ -99,10 +99,12 @@
 
   function bookmarklet() {
     var url = base + '/fluxo-digital.js';
-    return "javascript:(function(){window.FD_REMOTO_URL='" + base +
+    var corpo = "(function(){window.FD_REMOTO_URL='" + base +
            "';window.FD_REMOTO_TOKEN='" + token +
            "';var s=document.createElement('script');s.src='" + url +
            "';document.head.appendChild(s);})();";
+    /* codificado: à prova de qualquer navegador (não quebra espaços/quotes ao colar no favorito) */
+    return 'javascript:' + encodeURIComponent(corpo);
   }
   $('bm').textContent = bookmarklet();
   $('copiarBm').addEventListener('click', function () {
@@ -122,12 +124,23 @@
   }
   function fmt(n, casas) { return Number(n || 0).toFixed(casas == null ? 2 : casas).replace('.', ','); }
 
-  $('zoom').addEventListener('input', function () { $('zoomV').textContent = fmt(this.value) + '×'; });
-  $('zoom').addEventListener('change', function () { cmd('zoom', { valor: Number(this.value) }); });
-  $('panx').addEventListener('input', function () { $('panxV').textContent = fmt(this.value); });
-  $('panx').addEventListener('change', function () { cmd('pan', { x: Number(this.value), y: Number($('pany').value) }); });
-  $('pany').addEventListener('input', function () { $('panyV').textContent = fmt(this.value); });
-  $('pany').addEventListener('change', function () { cmd('pan', { x: Number($('panx').value), y: Number(this.value) }); });
+  /* zoom/posição: envia AO VIVO (throttle de 60ms) enquanto o usuário arrasta */
+  var timerZoom = null, timerPan = null;
+  $('zoom').addEventListener('input', function () {
+    $('zoomV').textContent = fmt(this.value) + '×';
+    clearTimeout(timerZoom);
+    timerZoom = setTimeout(function () { cmd('zoom', { valor: Number($('zoom').value) }); }, 60);
+  });
+  $('panx').addEventListener('input', function () {
+    $('panxV').textContent = fmt(this.value);
+    clearTimeout(timerPan);
+    timerPan = setTimeout(function () { cmd('pan', { x: Number($('panx').value), y: Number($('pany').value) }); }, 60);
+  });
+  $('pany').addEventListener('input', function () {
+    $('panyV').textContent = fmt(this.value);
+    clearTimeout(timerPan);
+    timerPan = setTimeout(function () { cmd('pan', { x: Number($('panx').value), y: Number($('pany').value) }); }, 60);
+  });
   $('rot').addEventListener('change', function () { cmd('rotacao', { valor: Number(this.value) }); });
   $('perfil').addEventListener('change', function () { cmd('perfil', { valor: this.value }); });
   $('enviar').addEventListener('click', function () { cmd('enviar'); });
