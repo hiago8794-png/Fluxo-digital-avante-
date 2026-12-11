@@ -103,7 +103,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.7.0';
+  const FD_VERSION = '3.8.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -988,14 +988,17 @@
     ultimaAtividade: 0,
     _passagensLogadas: {},
 
-    registrar(tipo, metodo, url, regra) {
+    registrar(tipo, metodo, url, regra, meta) {
       this.interceptados++;
       this.ultimaAtividade = Date.now();
       const silencioso = !!(regra && regra.silencioso);
       if (silencioso) this.silenciosos++;
+      meta = meta || {};
       this.registros.push({
         tipo: tipo, metodo: metodo, url: String(url).slice(0, 140),
-        regra: regra ? regra.nome : 'genérica', em: Date.now(), silencioso: silencioso
+        regra: regra ? regra.nome : 'genérica', em: Date.now(), silencioso: silencioso,
+        status: meta.status != null ? meta.status : 200,
+        payload: meta.payload || 'json'
       });
       if (this.registros.length > 160) this.registros.shift();
       if (this.onchange) this.onchange();
@@ -1008,7 +1011,8 @@
       const u = String(url || '');
       this.registros.push({
         tipo: 'passagem', metodo: metodo, url: u.slice(0, 140),
-        regra: 'direto (não interceptado)', em: Date.now(), silencioso: false
+        regra: 'direto (não interceptado)', em: Date.now(), silencioso: false,
+        status: 0, payload: '—'
       });
       if (this.registros.length > 160) this.registros.shift();
       if (this.onchange) this.onchange();
@@ -1168,7 +1172,7 @@
                 status: bruto.code || 200,
                 url: url
               });
-              Rede.registrar('fetch', metodo, url, regra);
+              Rede.registrar('fetch', metodo, url, regra, { status: bruto.code || 200, payload: ehFigura ? 'image/jpeg' : 'json' });
               if (sinal && sinal.removeEventListener) sinal.removeEventListener('abort', abortar);
               resolver(resposta);
             })
@@ -1251,6 +1255,7 @@
       const cab = 'content-type: ' + mime + '\r\nx-fluxo-digital: 1\r\nx-fd-status: ' + status + '\r\n';
       info.falsa = true;
       info.cab = cab;
+      Rede.registrar('xhr', info.metodo, info.url, regra, { status: status, payload: mime.split(';')[0] });
 
       const disparar = function (alvo, tipo, extra) {
         let ev = null;
@@ -1326,7 +1331,7 @@
     if (global.navigator && global.navigator.sendBeacon) {
       const orig = global.navigator.sendBeacon.bind(global.navigator);
       global.navigator.sendBeacon = function (url, dados) {
-        Rede.registrar('beacon', 'POST', url, { nome: 'telemetria' });
+        Rede.registrar('beacon', 'POST', url, { nome: 'telemetria', silencioso: true });
         try { return orig(url, dados); } catch (e) { return true; }
       };
     }
@@ -1378,10 +1383,10 @@
   /* ═══ 7/8 · PAINEL FLUXO DIGITAL ═══ */
 
   const CSS = [
-    '.fd-root{position:fixed;right:10px;top:8px;width:min(240px,42vw);max-height:calc(100vh - 16px);z-index:2147483000;',
-    'font:12.5px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8eef7;',
-    'background:rgba(15,20,28,.88);backdrop-filter:blur(8px) saturate(1.15);',
-    'border:1px solid rgba(255,255,255,.09);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.38);',
+    '.fd-root{position:fixed;right:8px;top:8px;width:min(214px,40vw);max-height:calc(100vh - 16px);z-index:2147483000;',
+    'font:12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8eef7;',
+    'background:rgba(15,20,28,.86);backdrop-filter:blur(7px) saturate(1.12);',
+    'border:1px solid rgba(255,255,255,.08);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.34);',
     'overflow:hidden;contain:layout paint style}',
     '.fd-root *{box-sizing:border-box;font-family:inherit}',
     '.fd-head{display:flex;align-items:center;gap:7px;padding:7px 10px;cursor:grab;',
@@ -1455,6 +1460,11 @@
     '.fd-log{margin:0;padding:7px;max-height:124px;overflow:auto;background:rgba(0,0,0,.34);',
     'border:1px solid rgba(255,255,255,.08);border-radius:9px;white-space:pre-wrap;',
     'font:10.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#b9c8dd}',
+    '.fd-live{border-top:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.16);padding:5px 8px 7px}',
+    '.fd-live-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}',
+    '.fd-live-head>span{font-size:9px;letter-spacing:.14em;text-transform:uppercase;opacity:.5}',
+    '.fd-live-log{max-height:76px;overflow-y:auto;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.08);',
+    'border-radius:7px;padding:5px 7px;font:9.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cbd5e1;white-space:pre-wrap}',
     '.fd-alvo{display:block;font-size:10.5px;font-family:ui-monospace,Menlo,monospace;opacity:.78;',
     'background:rgba(0,0,0,.3);border-radius:6px;padding:4px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.fd-rede{max-height:84px;overflow:auto;padding:5px 7px;background:rgba(0,0,0,.3);border-radius:8px;',
@@ -1512,6 +1522,10 @@
       '  <button class="fd-aba" data-fd-aba="diagnostico">Diagnóstico</button>',
       '  <button class="fd-aba" data-fd-aba="logs">Logs</button>',
       '  <button class="fd-aba" data-fd-aba="config">Config</button>',
+      '</div>',
+      '<div class="fd-live">',
+      '  <div class="fd-live-head"><span>ao vivo</span><div style="display:flex;gap:4px"><button class="fd-btn mini" data-fd-enviar-live>Enviar</button><button class="fd-btn mini" data-fd-copiar-live>Copiar logs</button></div></div>',
+      '  <div class="fd-live-log" data-fd-live-log>Aguardando rede e fluxo…</div>',
       '</div>',
       '<div class="fd-corpo">',
 
@@ -2053,6 +2067,27 @@
     setInterval(atualizarDiagnostico, 1000);
     atualizarDiagnostico();
 
+    /* ── log ao vivo (sempre visível, sem trocar de aba) ── */
+    const elLive = q('[data-fd-live-log]');
+    const renderLive = () => {
+      if (!elLive) return;
+      const visiveis = Rede.registros.filter((r) => !r.silencioso).slice(-5).reverse();
+      const linhas = visiveis.map((r) => {
+        const rota = r.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 44);
+        const st = r.status === 0 ? '·' : String(r.status);
+        return r.metodo + ' ' + rota + ' → ' + r.regra + ' · ' + st + ' · ' + r.payload;
+      });
+      let texto = linhas.length ? linhas.join('\n') : 'Aguardando rede e fluxo…';
+      const extras = [];
+      if (Rede.silenciosos) extras.push(Rede.silenciosos + ' telemetrias');
+      if (FluxoEstado.etapa && FluxoEstado.etapa !== 'inicial') extras.push('etapa: ' + FluxoEstado.etapa);
+      if (sdkCarregando) extras.push('SDK carregando…');
+      if (extras.length) texto += '\n' + extras.join(' · ');
+      if (elLive.textContent !== texto) elLive.textContent = texto;
+    };
+    setInterval(renderLive, 800);
+    renderLive();
+
     const status = (texto) => {
       const el = q('[data-fd-status]');
       if (el) el.textContent = texto;
@@ -2500,6 +2535,7 @@
     }
 
     q('[data-fd-enviar]').addEventListener('click', enviar);
+    q('[data-fd-enviar-live]').addEventListener('click', enviar);
     q('[data-fd-recapturar]').addEventListener('click', async () => {
       await capturar();
       status('Quadro recapturado · ' + kilo(ultimoBlob && ultimoBlob.size) + '.');
@@ -2517,6 +2553,45 @@
       log('Fluxo Digital · fluxo reiniciado.');
     });
 
+    /* ── resumo completo + cópia para a área de transferência ── */
+    const resumoCompleto = () => {
+      const L = [];
+      L.push('Fluxo Digital v' + FD_VERSION + ' — resumo completo');
+      L.push('Gerado: ' + new Date().toISOString());
+      L.push('User-Agent: ' + ((global.navigator && global.navigator.userAgent) || '—'));
+      L.push('');
+      L.push('── REDE (' + Rede.registros.length + ' registros) ──');
+      if (!Rede.registros.length) L.push('(nenhuma requisição)');
+      for (let i = 0; i < Rede.registros.length; i++) {
+        const r = Rede.registros[i];
+        const d = new Date(r.em);
+        const h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+        L.push(h + ' ' + r.tipo + ' ' + r.metodo + ' ' + r.url + ' → ' + r.regra + (r.status != null ? ' · ' + r.status : '') + (r.payload ? ' · ' + r.payload : ''));
+      }
+      L.push('');
+      L.push('── ESTADO DO FLUXO ──');
+      L.push('etapa: ' + FluxoEstado.etapa + (FluxoEstado.detalhe ? ' · ' + FluxoEstado.detalhe : ''));
+      L.push('interceptadas: ' + Rede.interceptados + ' · passagens: ' + Rede.passagens + ' · telemetrias: ' + Rede.silenciosos);
+      L.push('mídia: ' + (motor.fonte ? motor.fonte.nome + ' ' + motor.fonte.largura + '×' + motor.fonte.altura : 'nenhuma'));
+      L.push('');
+      L.push('── LOG DO PAINEL (' + historicoLog.length + ' linhas) ──');
+      for (let i = 0; i < historicoLog.length; i++) L.push(historicoLog[i]);
+      L.push('');
+      L.push('── EVENTOS (DiagnosticoPro) ──');
+      L.push(DiagnosticoPro.exportar('txt'));
+      return L.join('\n');
+    };
+    const copiarResumo = () => {
+      const texto = resumoCompleto();
+      if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+        global.navigator.clipboard.writeText(texto)
+          .then(function () { status('Logs copiados (' + texto.split('\n').length + ' linhas).'); })
+          .catch(function () { status('Falha ao copiar.'); });
+      } else {
+        status('Área de transferência indisponível.');
+      }
+    };
+
     /* ── exportação de logs (DiagnosticoPro) ── */
     const baixarArquivo = (nome, conteudo, mime) => {
       try {
@@ -2533,17 +2608,8 @@
     };
     q('[data-fd-exportar-json]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.json', DiagnosticoPro.exportar('json'), 'application/json'));
     q('[data-fd-exportar-txt]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.txt', DiagnosticoPro.exportar('txt'), 'text/plain'));
-    q('[data-fd-copiar]').addEventListener('click', () => {
-      const caixa = q('[data-fd-log]');
-      const texto = caixa ? (caixa.innerText || caixa.textContent || '') : DiagnosticoPro.exportar('txt');
-      if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
-        global.navigator.clipboard.writeText(texto)
-          .then(function () { status('Logs copiados (' + texto.split('\n').length + ' linhas).'); })
-          .catch(function () { status('Falha ao copiar.'); });
-      } else {
-        status('Área de transferência indisponível.');
-      }
-    });
+    q('[data-fd-copiar]').addEventListener('click', copiarResumo);
+    q('[data-fd-copiar-live]').addEventListener('click', copiarResumo);
     q('[data-fd-limpar-log]').addEventListener('click', () => {
       DiagnosticoPro.limpar();
       filaLog.length = 0;
