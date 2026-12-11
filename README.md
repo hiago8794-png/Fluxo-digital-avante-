@@ -43,8 +43,8 @@ fluxo. A lista fica em `PADRAO.perfisCamera` no `fluxo-digital.js`.
 
 Ao injetar uma **imagem ou vídeo**, o script ajusta automaticamente a saída para o
 perfil `perfilAutomatico` (padrão `1080×1920` — câmera frontal de smartphone) e
-**envia a mídia ao fluxo do SDK sozinho** (`envioAutomatico`). O botão "Usar
-câmera" foi removido; o fluxo fica focado em selecionar/injetar a mídia
+**fica em modo prévia/ajuste** — nada é enviado automaticamente. O envio só
+acontece quando você clica em **Enviar** (no painel do celular ou no gerenciador do PC).
 diretamente.
 
 ---

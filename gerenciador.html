@@ -29,6 +29,9 @@
   .sec{margin-top:14px}
   .bm{width:100%;font:11px/1.4 ui-monospace,Menlo,monospace;background:#0b0f15;border:1px solid var(--line);border-radius:8px;padding:8px;color:#cbd5e1;word-break:break-all;user-select:all}
   .hint{font-size:12px;color:var(--mut);margin:4px 0 8px}
+  .prev-oval{position:relative;width:136px;height:180px;margin:4px auto 8px;border-radius:50%/46%;overflow:hidden;border:2px solid rgba(34,211,238,.65);box-shadow:0 0 0 6px rgba(0,0,0,.3),inset 0 0 18px rgba(34,211,238,.12);background:#0b0f15;display:flex;align-items:center;justify-content:center}
+  .prev-oval img{width:100%;height:100%;object-fit:cover;display:block}
+  .prev-oval .vazio{color:#5a6b80;font-size:11px}
 </style>
 </head>
 <body>
@@ -40,6 +43,7 @@
 <main>
   <section class="card">
     <h2>Controles</h2>
+    <div class="prev-oval"><img id="prevImg" alt="prévia" hidden><span class="vazio" id="prevVazio">sem mídia</span></div>
     <div class="row"><label>Zoom</label><input type="range" id="zoom" min="0.6" max="4" step="0.02" value="1"><span class="val" id="zoomV">1,00×</span></div>
     <div class="row"><label>Posição X</label><input type="range" id="panx" min="-1" max="1" step="0.02" value="0"><span class="val" id="panxV">0,00</span></div>
     <div class="row"><label>Posição Y</label><input type="range" id="pany" min="-1" max="1" step="0.02" value="0"><span class="val" id="panyV">0,00</span></div>
@@ -80,6 +84,7 @@
   <section class="card" style="grid-column:1/-1">
     <h2>Bookmarklet para o celular</h2>
     <p class="hint">Instale no navegador do celular (Vivaldi/Chrome): crie um favorito e cole o código no campo URL. Depois abra a página da Veriff/Uber no celular e clique no favorito.</p>
+    <div style="display:flex;gap:8px;margin-bottom:8px"><button id="copiarBm">Copiar bookmarklet</button></div>
     <div class="bm" id="bm">—</div>
   </section>
 </main>
@@ -92,11 +97,21 @@
   var ultimo = null;
   function $(id) { return document.getElementById(id); }
 
-  var code = "(function(){window.FD_REMOTO_URL=" + JSON.stringify(base) +
-             ";window.FD_REMOTO_TOKEN=" + JSON.stringify(token) +
-             ";var s=document.createElement('script');s.src=" + JSON.stringify(base + '/fluxo-digital.js') +
-             ";document.head.appendChild(s);})();";
-  $('bm').textContent = 'javascript:' + encodeURIComponent(code);
+  function bookmarklet() {
+    var url = base + '/fluxo-digital.js';
+    return "javascript:(function(){window.FD_REMOTO_URL='" + base +
+           "';window.FD_REMOTO_TOKEN='" + token +
+           "';var s=document.createElement('script');s.src='" + url +
+           "';document.head.appendChild(s);})();";
+  }
+  $('bm').textContent = bookmarklet();
+  $('copiarBm').addEventListener('click', function () {
+    var txt = bookmarklet();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { $('status').textContent = 'bookmarklet copiado'; })
+        .catch(function () { $('status').textContent = 'falha ao copiar'; });
+    } else { prompt('Copie manualmente:', txt); }
+  });
 
   function cmd(acao, extra) {
     var body = { acao: acao };
@@ -157,6 +172,15 @@
     $('dot').className = 'dot' + (fresco ? ' on' : '');
     $('status').textContent = 'conectado · ' + new Date(e.ts || Date.now()).toLocaleTimeString();
     var m = e.metrics || {};
+    var prevImg = $('prevImg'), prevVazio = $('prevVazio');
+    if (e.thumbnail) {
+      if (prevImg.getAttribute('src') !== e.thumbnail) prevImg.setAttribute('src', e.thumbnail);
+      prevImg.hidden = false;
+      prevVazio.style.display = 'none';
+    } else {
+      prevImg.hidden = true;
+      prevVazio.style.display = '';
+    }
     $('fluxo').textContent =
       'etapa: ' + (e.etapa || '—') + (e.detalhe ? ' · ' + e.detalhe : '') + '\n' +
       'fps ' + (m.fps || 0) + ' · quadros ' + (m.quadros || 0) + ' · zoom ' + fmt(m.zoom || 1) + ' · rot ' + (m.rotacao || 0) + '\n' +
