@@ -54,15 +54,15 @@
       { valor: '1280x960',  nome: '1280×960 · 4:3 (paisagem)' },
       { valor: '640x480',   nome: '640×480 · baixa (paisagem)' },
       { valor: '1920x1080', nome: '1920×1080 · Full HD (paisagem)' },
-      { valor: '1080x1920', nome: '1080×1920 · iPhone Pro Max (selfie)' },
+      { valor: '1080x1920', nome: '1080×1920 · iPhone XS (selfie)' },
       { valor: '720x1280',  nome: '720×1280 · Moto G (selfie)' }
     ],
 
-    /* Qualidade automática estilo câmera de celular (iPhone Pro Max / Galaxy J7).
+    /* Qualidade automática estilo câmera de celular (iPhone XS / Galaxy J7).
        Ao injetar uma imagem, a saída é ajustada para o perfil abaixo; ao selecionar,
        a foto é enviada direto ao fluxo do SDK. */
     qualidadeAutomatica: true,       // ajusta a saída p/ proporção de celular ao injetar imagem
-    perfilAutomatico: '1080x1920',   // perfil aplicado automaticamente (iPhone Pro Max selfie)
+    perfilAutomatico: '1080x1920',   // perfil aplicado automaticamente (iPhone XS selfie)
     envioAutomatico: true,           // envia a foto ao fluxo do SDK assim que é selecionada
     envioAtrasoMs: 700,              // espera o quadro/reconexão estabilizar antes do auto-envio
 
@@ -102,7 +102,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.3.0';
+  const FD_VERSION = '3.4.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -384,8 +384,9 @@
 
       this._montarSensor();
       this.panX = 0; this.panY = 0; this.zoom = 1;
-      log('📷 [1/5] foto selecionada: ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
-          (this.fonte.tipo === 'video' ? ' · vídeo em loop contínuo' : ' · imagem'));
+      log((this.fonte.tipo === 'video' ? '🎬 [1/5] vídeo carregado' : '📷 [1/5] foto selecionada') +
+          ': ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
+          (this.fonte.tipo === 'video' ? ' · loop contínuo (áudio mudo)' : ' · imagem'));
       return this.fonte;
     }
 
@@ -718,19 +719,19 @@
           Object.defineProperty(trilha, nome, { value: valor, configurable: true, writable: true });
         } catch (e) { /*引擎 velho: segue sem o disfarce */ }
       };
-      colocar('label', 'Câmera Fluxo Digital · ' + CONFIG.largura + '×' + CONFIG.altura + '@' + CONFIG.fps);
+      colocar('label', 'Câmera frontal');
       colocar('getSettings', function () {
         return {
           width: CONFIG.largura, height: CONFIG.altura, frameRate: CONFIG.fps,
-          aspectRatio: CONFIG.largura / CONFIG.altura, deviceId: 'fd-canvas-0',
-          groupId: 'fdgrupo-0', facingMode: 'environment',
+          aspectRatio: CONFIG.largura / CONFIG.altura, deviceId: 'front-camera-0',
+          groupId: 'camera-group-0', facingMode: 'user',
           sampleRate: 0, channelCount: 0, echoCancellation: false
         };
       });
       colocar('getCapabilities', function () {
         return {
           width: { min: 160, max: 1920 }, height: { min: 120, max: 1920 },
-          frameRate: { min: 5, max: 60 }, facingMode: ['environment'],
+          frameRate: { min: 5, max: 60 }, facingMode: ['user'],
           aspectRatio: { min: 0.5, max: 2 }
         };
       });
@@ -816,7 +817,7 @@
         },
         camera: {
           frameRate: CONFIG.fps, resolution: CONFIG.largura + 'x' + CONFIG.altura,
-          facingMode: 'environment', deviceLabel: 'Câmera Fluxo Digital'
+          facingMode: 'user', deviceLabel: 'Câmera frontal'
         },
         timings: { rtt: 90 + ((Math.random() * 120) | 0), encode: 12 + ((Math.random() * 20) | 0) }
       })
@@ -1295,8 +1296,8 @@
             const copia = Array.prototype.slice.call(lista || []);
             if (!copia.some(function (d) { return d.kind === 'videoinput'; })) {
               copia.unshift({
-                deviceId: 'fd-canvas-0', kind: 'videoinput', groupId: 'fdgrupo-0',
-                label: 'Câmera Fluxo Digital'
+                deviceId: 'front-camera-0', kind: 'videoinput', groupId: 'camera-group-0',
+                label: 'Câmera frontal'
               });
             }
             return copia;
@@ -1888,7 +1889,7 @@
         aplicarZoom(1);
         js.centro();
 
-        // Qualidade automática estilo câmera de celular (iPhone Pro Max / Galaxy J7):
+        // Qualidade automática estilo câmera de celular (iPhone XS / Galaxy J7):
         // encaixa a saída num perfil de celular assim que a imagem entra.
         if (CONFIG.qualidadeAutomatica && f.tipo === 'imagem') {
           const retrato = f.altura > f.largura;
