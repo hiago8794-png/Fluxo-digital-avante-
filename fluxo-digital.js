@@ -102,7 +102,10 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.2.0';
+  const FD_VERSION = '3.3.0';
+
+  /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
+  const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
 
   /* ═══ 1 · UTILIDADES ═══ */
 
@@ -274,6 +277,7 @@
       this.panX = 0;                        /* -1..1 (joystick) */
       this.panY = 0;
       this.zoom = 1;
+      this.rotacao = 0;                      /* graus: 0/90/180/270 */
       this.vinheta = null;
 
       this.montarTiles();
@@ -478,32 +482,39 @@
       sctx.fillRect(0, 0, W, H);
       sctx.globalAlpha = 1;
 
-      /* (3) PASSAGEM ÓPTICA: enquadramento + zoom + tremor de mão */
+      /* (3) PASSAGEM ÓPTICA: enquadramento + zoom + rotação + tremor de mão */
       const octx = this.saidaCtx;
       octx.setTransform(1, 0, 0, 1, 0, 0);
-      octx.filter = this.filtro;
+      octx.filter = this.filtro === 'none' ? FILTRO_NATURAL : this.filtro;
       octx.imageSmoothingEnabled = true;
       octx.imageSmoothingQuality = 'high';
       octx.fillStyle = '#0d1219';
       octx.fillRect(0, 0, OW, OH);
 
+      const rot = ((this.rotacao || 0) % 360 + 360) % 360;   // 0/90/180/270
+      const rot90 = rot === 90 || rot === 270;
+      const Wr = rot90 ? H : W;   // dimensões efetivas do sensor após rotação
+      const Hr = rot90 ? W : H;
+
       const encaixe = CONFIG.modoEncaixe === 'preencher'
-        ? Math.max(OW / W, OH / H)      // corta para cobrir o quadro
-        : Math.min(OW / W, OH / H);     // foto inteira — não começa estourada
+        ? Math.max(OW / Wr, OH / Hr)      // corta para cobrir o quadro
+        : Math.min(OW / Wr, OH / Hr);     // foto inteira — não começa estourada
       const folga = 1 + CONFIG.overscan;           // respiro p/ o tremor nunca revelar borda
       // Margem de pan PEQUENA: sobe a escala só o necessário p/ o joystick ter
       // folga nos dois eixos, sem cortar ~22% da foto a cada enquadramento.
       const margemPan = 1 + (CONFIG.margemPan || 0.08);
-      const escalaBase = this.zoom * Math.max(encaixe * folga, Math.max(OW / W, OH / H) * margemPan);
-      const excedenteX = Math.max(0, W * escalaBase - OW);
-      const excedenteY = Math.max(0, H * escalaBase - OH);
+      const escalaBase = this.zoom * Math.max(encaixe * folga, Math.max(OW / Wr, OH / Hr) * margemPan);
+      const excedenteX = Math.max(0, Wr * escalaBase - OW);
+      const excedenteY = Math.max(0, Hr * escalaBase - OH);
       const panX = -this.panX * (excedenteX / 2);
       const panY = -this.panY * (excedenteY / 2);
       const tx = clamp(panX + osc.x, -excedenteX / 2 - 1, excedenteX / 2 + 1);
       const ty = clamp(panY + osc.y, -excedenteY / 2 - 1, excedenteY / 2 + 1);
 
       octx.save();
-      octx.translate(OW / 2 + tx, OH / 2 + ty);
+      octx.translate(OW / 2, OH / 2);
+      if (rot) octx.rotate(rot * Math.PI / 180);
+      octx.translate(tx, ty);
       octx.scale(escalaBase, escalaBase);
       octx.translate(-W / 2, -H / 2);
       octx.drawImage(this.sensor, 0, 0);
@@ -1265,6 +1276,7 @@
         const querVideo = !constraints || !constraints.video || constraints.video !== false;
         if (querVideo && Stream.stream) {
           Rede.registrar('media', 'gUM', 'getUserMedia', { nome: 'stream local' });
+          log('📷 getUserMedia interceptado → devolvendo o stream do Fluxo Digital.');
           return Promise.resolve(Stream.stream);   /* MESMO stream: nunca um clone órfão por chamada */
         }
         return gm ? gm(constraints) : Promise.reject(new Error('sem câmera'));
@@ -1332,9 +1344,11 @@
     '.fd-btn:hover{background:rgba(255,255,255,.14)}',
     '.fd-btn.primario{background:linear-gradient(180deg,#4a86ff,#3567d8);border-color:rgba(255,255,255,.24);font-weight:600}',
     '.fd-btn.mini{padding:3px 7px;font-size:11px}',
-    '.fd-faixa{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.1);',
-    'background:rgba(0,0,0,.2);flex-wrap:wrap}',
-    '.fd-faixa .fd-btn{flex:1 1 auto;white-space:nowrap;padding:7px 8px;font-size:11.5px}',
+    '.fd-faixa{display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.1);',
+    'background:rgba(0,0,0,.26);align-items:center;overflow-x:auto;flex-wrap:nowrap}',
+    '.fd-faixa .fd-btn{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:12px;',
+    'min-width:34px;text-align:center}',
+    '.fd-faixa .fd-btn.primario{flex:1 1 auto}',
     '.fd-corpo{padding:11px 12px;max-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain}',
     '.fd-root.colapsado .fd-corpo{display:none}',
     '.fd-sec{margin:0 0 13px}',
@@ -1416,6 +1430,10 @@
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
       '<div class="fd-faixa">',
+      '  <button class="fd-btn" data-fd-zoom-in title="Zoom +">+</button>',
+      '  <button class="fd-btn" data-fd-zoom-out title="Zoom −">−</button>',
+      '  <button class="fd-btn" data-fd-girar title="Girar 90°">⟲</button>',
+      '  <button class="fd-btn" data-fd-centralizar title="Centralizar">⌖</button>',
       '  <button class="fd-btn primario" data-fd-enviar>Enviar</button>',
       '  <button class="fd-btn" data-fd-recapturar>Recapturar</button>',
       '  <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
@@ -1438,8 +1456,7 @@
       '     <div class="fd-knob" data-fd-knob></div></div>',
       '   <div class="fd-linha"><label>Zoom</label><input type="range" class="fd-rng" min="0.6" max="4" step="0.02" value="1" data-fd-zoom>',
       '     <output data-fd-zoom-out>1,00×</output></div>',
-      '   <div class="fd-linha"><label>Posição</label><output data-fd-pan>0,00 · 0,00</output>',
-      '     <button class="fd-btn mini" data-fd-centralizar>centralizar</button></div>',
+      '   <div class="fd-linha"><label>Posição</label><output data-fd-pan>0,00 · 0,00</output></div>',
       '   <div class="fd-info">← ↑ → ↓ mover · +/− zoom · 0 centraliza · Ctrl/⌘+Enter envia</div>',
       ' </div>',
 
@@ -1930,7 +1947,13 @@
 
     /* ── sliders ── */
     sliderZoom.addEventListener('input', (e) => aplicarZoom(parseFloat(e.target.value)));
-    q('[data-fd-centralizar]').addEventListener('click', () => { js.centro(); aplicarZoom(1); });
+    q('[data-fd-centralizar]').addEventListener('click', () => { js.centro(); aplicarZoom(1); motor.rotacao = 0; });
+    q('[data-fd-zoom-in]').addEventListener('click', () => aplicarZoom(motor.zoom + 0.1));
+    q('[data-fd-zoom-out]').addEventListener('click', () => aplicarZoom(motor.zoom - 0.1));
+    q('[data-fd-girar]').addEventListener('click', () => {
+      motor.rotacao = ((motor.rotacao || 0) + 90) % 360;
+      log('🔄 foto girada para ' + motor.rotacao + '°.');
+    });
 
     const grainSlider = q('[data-fd-grain]');
     const grainOut = q('[data-fd-grain-out]');
@@ -2130,6 +2153,7 @@
       if (semAvancar !== true) {
         const botao = acionarGatilho();
         if (botao) log('Fluxo Digital · gatilho do SDK acionado: "' + botao + '".');
+        else log('⚠ nenhum botão de avançar achado — o SDK pode estar preso na câmera (aguardando stream).');
       }
       return blob;
     }
