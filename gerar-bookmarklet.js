@@ -39,7 +39,8 @@ if (!usuario || !repo) {
 /* ── URLs de distribuição ── */
 // jsDelivr: MIME application/javascript correto + cache CDN (recomendado)
 const urlJsdelivr = 'https://cdn.jsdelivr.net/gh/' + usuario + '/' + repo + '@' + branch + '/' + arquivo;
-// raw.githubusercontent.com: alternativa direta (serve text/plain, mas funciona)
+// raw.githubusercontent.com: NÃO funciona para <script src> — envia
+// X-Content-Type-Options: nosniff (o navegador bloqueia text/plain). Mantido só p/ referência.
 const urlRaw = 'https://raw.githubusercontent.com/' + usuario + '/' + repo + '/' + branch + '/' + arquivo;
 
 /* ── corpo do bookmarklet (a parte depois de "javascript:") ── */
@@ -92,6 +93,6 @@ console.log('  repositório: https://github.com/' + usuario + '/' + repo);
 console.log('  script     : ' + urlJsdelivr);
 console.log('══════════════════════════════════════════════════════════');
 console.log('\n[recomendado · jsDelivr]\n' + bkJsdelivr);
-console.log('\n[alternativa · raw.githubusercontent]\n' + bkRaw);
+console.log('\n[NAO USE · raw.githubusercontent (nosniff bloqueia a injecao)]\n' + bkRaw);
 console.log('\n[codificado · jsDelivr]\n' + bkJsdelivrEnc);
 console.log('\nArtefatos gravados: bookmarklet.txt · bookmarklet.html');
