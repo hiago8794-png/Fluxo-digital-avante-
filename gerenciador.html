@@ -79,6 +79,7 @@
       </div>
     </div>
     <div class="sec"><h2>Rede</h2><div class="rede" id="rede">—</div></div>
+    <div class="sec"><h2>Erros / Eventos</h2><div class="rede" id="eventos">—</div></div>
     <div class="sec"><h2>Log do painel (celular)</h2><pre class="log" id="logs">—</pre></div>
   </section>
   <section class="card" style="grid-column:1/-1">
@@ -146,7 +147,7 @@
   $('enviar').addEventListener('click', function () { cmd('enviar'); });
   $('mostrar').addEventListener('click', function () { cmd('mostrarPainel'); });
   $('ocultar').addEventListener('click', function () { cmd('ocultarPainel'); });
-  $('limpar').addEventListener('click', function () { $('rede').textContent = '—'; $('logs').textContent = '—'; });
+  $('limpar').addEventListener('click', function () { $('rede').textContent = '—'; $('eventos').textContent = '—'; $('logs').textContent = '—'; });
   $('copiar').addEventListener('click', function () {
     var txt = resumoTxt();
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -170,7 +171,15 @@
     L.push('');
     L.push('── REDE ──');
     if (!e.rede || !e.rede.length) L.push('(nenhuma)');
-    else e.rede.forEach(function (r) { L.push(r.tipo + ' ' + r.metodo + ' ' + r.url + ' → ' + r.regra + ' · ' + r.status + ' · ' + r.payload); });
+    else e.rede.forEach(function (r) {
+      L.push(r.tipo + ' ' + r.metodo + ' ' + r.url + ' → ' + r.regra + ' · ' + r.status + ' · ' + r.payload + (r.etapa ? ' · etapa:' + r.etapa : ''));
+      if (r.resp) L.push('   ↳ resp: ' + String(r.resp).slice(0, 200));
+    });
+    L.push('');
+    L.push('── ERROS / EVENTOS ──');
+    var evs = (e.eventos || []).filter(function (x) { return x.nivel !== 'INFO'; });
+    if (!evs.length) L.push('(nenhum)');
+    else evs.forEach(function (x) { L.push('[' + x.nivel + '] ' + x.horario + ' · ' + x.categoria + ' · ' + x.descricao + (x.detalhes ? ' · ' + JSON.stringify(x.detalhes) : '')); });
     L.push('');
     L.push('── LOG ──');
     if (!e.logs || !e.logs.length) L.push('(nenhum)');
@@ -204,8 +213,17 @@
       (e.sdkCarregando ? '⚠ SDK carregando…' : '') + (e.painelOculto ? ' · painel oculto' : '');
     var rede = e.rede || [];
     $('rede').textContent = rede.length ? rede.slice(-60).reverse().map(function (r) {
-      return r.metodo + ' ' + String(r.url || '').replace(/^https?:\/\/[^/]+/, '').slice(0, 64) + ' → ' + r.regra + ' · ' + r.status + ' · ' + r.payload;
+      var linha = r.metodo + ' ' + String(r.url || '').replace(/^https?:\/\/[^/]+/, '').slice(0, 56) + ' → ' + r.regra + ' · ' + r.status + ' · ' + r.payload;
+      if (r.etapa) linha += ' · etapa:' + r.etapa;
+      if (r.resp) linha += '\n   ↳ resp: ' + String(r.resp).slice(0, 140);
+      return linha;
     }).join('\n') : '(nenhuma requisição)';
+    var evs = (e.eventos || []).filter(function (x) { return x.nivel === 'ERROR' || x.nivel === 'CRITICAL' || x.nivel === 'WARNING'; });
+    $('eventos').textContent = evs.length
+      ? evs.slice(-12).reverse().map(function (x) {
+          return '[' + x.nivel + '] ' + String(x.horario || '').slice(11, 19) + ' · ' + x.categoria + ' · ' + x.descricao + (x.detalhes ? ' · ' + String(JSON.stringify(x.detalhes)).slice(0, 120) : '');
+        }).join('\n')
+      : '(nenhum erro/aviso)';
     var logs = e.logs || [];
     $('logs').textContent = logs.length ? logs.join('\n') : '(nenhum log)';
   }
