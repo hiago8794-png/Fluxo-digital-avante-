@@ -48,11 +48,12 @@ function lerCorpo(req, limite, cb) {
   req.on('error', cb);
 }
 
-function respJSON(res, status, obj) {
+function respJSON(res, status, obj, resumo) {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*'
   });
+  if (resumo) res.fdResumo = resumo;
   res.end(JSON.stringify(obj));
 }
 
@@ -67,6 +68,40 @@ function agora() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
   return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+/* ── log estruturado com agregação de requisições repetidas ──
+   Pontos ruidosos (polling contínuo do PC e do celular) são agregados numa
+   janela curta e exibidos como "… ×N"; o restante (comando, upload, estático,
+   erros) é impresso imediatamente. */
+const PONTOS_RUIDOSOS = new Set([
+  'GET /fluxo-digital/remoto/estado',
+  'POST /fluxo-digital/remoto/estado',
+  'GET /fluxo-digital/remoto/comandos'
+]);
+const pendentes = new Map();
+function flushPendentes() {
+  for (const p of pendentes.values()) {
+    console.log(p.linha + (p.n > 1 ? '  ×' + p.n : ''));
+  }
+  pendentes.clear();
+}
+function registrarLog(sig, linha) {
+  if (PONTOS_RUIDOSOS.has(sig)) {
+    const p = pendentes.get(sig);
+    if (p) { p.n++; p.linha = linha; }
+    else pendentes.set(sig, { linha: linha, n: 1 });
+    return;
+  }
+  flushPendentes();
+  console.log(linha);
+}
+setInterval(flushPendentes, 3000).unref();
+
+function linhaReq(req, res, caminho) {
+  const st = res.statusCode || 0;
+  const resumo = res.fdResumo || http.STATUS_CODES[st] || '';
+  return '[' + agora() + '] ' + req.method + ' ' + caminho + ' → ' + st + (resumo ? ' · ' + resumo : '');
 }
 
 const MIMES = {
@@ -100,7 +135,7 @@ function responderUpload(req, res) {
       'x-fluxo-digital': '1',
       'access-control-allow-origin': '*'
     });
-    console.log('[' + agora() + '] 🔥 upload recebido · ' + total + ' bytes · respondido {ok:true}');
+    res.fdResumo = 'aceito · ' + total + ' bytes';
     res.end(JSON.stringify({
       ok: true,
       status: 'ok',
@@ -123,11 +158,14 @@ const server = http.createServer((req, res) => {
     res.writeHead(400); return res.end('400');
   }
 
-  console.log('[' + agora() + '] 🔥 ' + req.method + ' ' + caminho);
+  res.on('finish', () => {
+    registrarLog(req.method + ' ' + caminho, linhaReq(req, res, caminho));
+  });
 
   /* endpoint de envio (POST e GET respondem OK) */
   if (caminho === '/fluxo-digital/upload' || caminho === '/upload') {
     if (req.method === 'POST') return responderUpload(req, res);
+    res.fdResumo = 'aceito (GET)';
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     return res.end(JSON.stringify({ ok: true, status: 'ok', data: { accepted: true } }));
   }
@@ -137,6 +175,7 @@ const server = http.createServer((req, res) => {
     const arquivoGer = path.normalize(path.join(RAIZ, 'gerenciador.html'));
     return fs.readFile(arquivoGer, (erro, dados) => {
       if (erro) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('404 · gerenciador.html não encontrado'); }
+      res.fdResumo = 'painel (HTML)';
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(dados);
     });
@@ -144,16 +183,16 @@ const server = http.createServer((req, res) => {
 
   /* ── estado do celular (POST envia, GET lê) ── */
   if (caminho === '/fluxo-digital/remoto/estado') {
-    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' });
+    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' }, 'não autorizado');
     if (req.method === 'POST') {
       return lerCorpo(req, 2 * 1024 * 1024, (erro, buf) => {
-        if (erro) return respJSON(res, 413, { ok: false, erro: 'estado grande demais' });
+        if (erro) return respJSON(res, 413, { ok: false, erro: 'estado grande demais' }, 'corpo grande demais');
         try { remoto.estado = JSON.parse(buf.toString('utf8')); }
-        catch (e) { return respJSON(res, 400, { ok: false, erro: 'json inválido' }); }
-        respJSON(res, 200, { ok: true });
+        catch (e) { return respJSON(res, 400, { ok: false, erro: 'json inválido' }, 'json inválido'); }
+        respJSON(res, 200, { ok: true }, 'estado salvo');
       });
     }
-    return respJSON(res, 200, { ok: true, estado: remoto.estado });
+    return respJSON(res, 200, { ok: true, estado: remoto.estado }, 'estado do celular');
   }
 
   /* ── fila de comandos (o celular consome) ── */
@@ -161,7 +200,7 @@ const server = http.createServer((req, res) => {
     if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' });
     const desde = Number(new URL(req.url, 'http://localhost').searchParams.get('desde')) || 0;
     const pendentes = remoto.comandos.filter((c) => c.id > desde);
-    return respJSON(res, 200, { ok: true, comandos: pendentes, ultimoId: remoto.proxId - 1 });
+    return respJSON(res, 200, { ok: true, comandos: pendentes, ultimoId: remoto.proxId - 1 }, pendentes.length + ' comando(s) pendente(s)');
   }
 
   /* ── o PC enfileira um comando ── */
@@ -176,8 +215,7 @@ const server = http.createServer((req, res) => {
       cmd.em = Date.now();
       remoto.comandos.push(cmd);
       if (remoto.comandos.length > 200) remoto.comandos.shift();
-      console.log('[' + agora() + '] 🎮 comando remoto: ' + (cmd.acao || '?'));
-      respJSON(res, 200, { ok: true, id: cmd.id });
+      respJSON(res, 200, { ok: true, id: cmd.id }, 'comando ' + (cmd.acao || '?') + ' → id ' + cmd.id);
     });
   }
 
@@ -191,6 +229,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('404 · não encontrado');
     }
+    res.fdResumo = mime(arquivo).split(';')[0] + ' · ' + dados.length + ' bytes';
     res.writeHead(200, { 'content-type': mime(arquivo) });
     res.end(dados);
   });

@@ -105,7 +105,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.10.0';
+  const FD_VERSION = '3.11.1';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -461,7 +461,7 @@
 
       this._montarSensor();
       this.panX = 0; this.panY = 0; this.zoom = 1;
-      aguardandoMidia = false;
+      /* NÃO injeta no SDK ainda — fica em prévia/ajuste até o envio pelo PC */
       log((this.fonte.tipo === 'video' ? '🎬 [1/5] vídeo carregado' : '📷 [1/5] foto selecionada') +
           ': ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
           (this.fonte.tipo === 'video' ? ' · loop contínuo (áudio mudo)' : ' · imagem'));
@@ -986,6 +986,19 @@
     return !/\.(jpe?g|png|gif|svg|webp|ico|css|js|mjs|woff2?|ttf|otf|mp4|webm|map)(\?|#|$)/i.test(u);
   }
 
+  /** Endpoint/rota legível da URL (caminho + query, sem origem). */
+  function rotaDe(url) {
+    const u = String(url || '');
+    if (!u) return '';
+    try {
+      const p = new URL(u, 'http://localhost');
+      if (p.protocol !== 'http:' && p.protocol !== 'https:') return u.slice(0, 96);
+      return (p.pathname || '') + (p.search || '');
+    } catch (e) {
+      return u.replace(/^https?:\/\/[^/]+/, '').slice(0, 96);
+    }
+  }
+
   const Rede = {
     registros: [],
     interceptados: 0,
@@ -1001,9 +1014,10 @@
       const silencioso = !!(regra && regra.silencioso);
       if (silencioso) this.silenciosos++;
       meta = meta || {};
+      const u = String(url).slice(0, 140);
       this.registros.push({
-        tipo: tipo, metodo: metodo, url: String(url).slice(0, 140),
-        regra: regra ? regra.nome : 'genérica', em: Date.now(), silencioso: silencioso,
+        tipo: tipo, metodo: metodo, url: u, rota: rotaDe(u),
+        regra: regra ? regra.nome : 'genérica', em: Date.now(), horario: new Date().toISOString(), silencioso: silencioso,
         status: meta.status != null ? meta.status : 200,
         payload: meta.payload || 'json',
         resp: meta.resp || null,
@@ -1014,14 +1028,17 @@
     },
 
     /** Registra requisição que escapou da interceptação (pode travar o SDK). */
-    registrarPassagem(metodo, url) {
+    registrarPassagem(metodo, url, status, resp) {
       this.passagens++;
       this.ultimaAtividade = Date.now();
       const u = String(url || '');
+      const st = status != null ? status : 0;
       this.registros.push({
-        tipo: 'passagem', metodo: metodo, url: u.slice(0, 140),
-        regra: 'direto (não interceptado)', em: Date.now(), silencioso: false,
-        status: 0, payload: '—', resp: null, etapa: FluxoEstado.etapa
+        tipo: 'passagem', metodo: metodo, url: u.slice(0, 140), rota: rotaDe(u),
+        regra: 'direto (não interceptado)', em: Date.now(), horario: new Date().toISOString(), silencioso: false,
+        status: st, payload: '—',
+        resp: resp || (st >= 400 ? 'resposta inesperada (' + st + ')' : null),
+        etapa: FluxoEstado.etapa
       });
       if (this.registros.length > 160) this.registros.shift();
       if (this.onchange) this.onchange();
@@ -1031,7 +1048,8 @@
         const ant = this._passagensLogadas[chave] || 0;
         if (agora - ant > 8000) {
           this._passagensLogadas[chave] = agora;
-          DiagnosticoPro.aviso('rede', 'requisição passou direto (sem regra casada) — pode travar o SDK em "carregando"', { metodo: metodo, url: u.slice(0, 96) });
+          const extra = st >= 400 ? ' · status ' + st : '';
+          DiagnosticoPro.aviso('rede', 'requisição passou direto (sem regra casada)' + extra + ' — pode travar o SDK em "carregando"', { metodo: metodo, url: u.slice(0, 96), status: st });
         }
       }
     },
@@ -1165,6 +1183,7 @@
         const sinal = init && init.signal;
         return new Promise(function (resolver, rejeita) {
           const abortar = function () {
+            DiagnosticoPro.aviso('rede', 'requisição fetch abortada (timeout/sinal)', { metodo: metodo, rota: rotaDe(url) });
             const err = new Error('Aborted'); err.name = 'AbortError';
             rejeita(err);
           };
@@ -1198,10 +1217,13 @@
       }
 
       return Promise.resolve(original.call(global, entrada, init)).then(function (r) {
-        if (r && r.ok) { Rede.registrarPassagem(metodo, url); return r; }
+        const status = (r && typeof r.status === 'number') ? r.status : 0;
+        if (r && r.ok) { Rede.registrarPassagem(metodo, url, status); return r; }
+        /* resposta inesperada (4xx/5xx): avisa e tenta resgatar com resposta local */
+        DiagnosticoPro.aviso('rede', 'resposta inesperada do servidor — resgatando localmente', { metodo: metodo, rota: rotaDe(url), status: status });
         const regra2 = Rede.decidir(url, metodo, corpoBruto, true);
-        if (!regra2) { Rede.registrarPassagem(metodo, url); return r; }
-        Rede.registrar('fetch', metodo, url, regra2);
+        if (!regra2) { Rede.registrarPassagem(metodo, url, status); return r; }
+        Rede.registrar('fetch', metodo, url, regra2, { status: 200, payload: 'json', resp: 'resgate local (original ' + status + ')' });
         return criarResposta({ corpo: regra2.corpo({ metodo: metodo, url: url, corpo: corpoBruto }), url: url });
       });
     };
@@ -1238,11 +1260,14 @@
 
       if (regra) { responderXHRFalso(this, regra, corpo); return undefined; }
 
-      Rede.registrarPassagem(info.metodo, info.url);
       const real = sendOriginal.apply(this, arguments);
+      const self = this;
+      /* registra a passagem com o status HTTP real quando a resposta chegar */
+      this.addEventListener('loadend', function () {
+        Rede.registrarPassagem(info.metodo, info.url, self.status || 0);
+      }, { once: true });
       if (CONFIG.redeModo === 'seletivo' && !this.__fdResgate) {
         this.__fdResgate = true;
-        const self = this;
         this.addEventListener('loadend', function () {
           if (self.status >= 400 || self.status === 0) {
             const r2 = Rede.decidir(info.url, info.metodo, corpo, true);
@@ -1333,7 +1358,10 @@
 
       if (xhr.timeout) {
         agendar(function () {
-          if (!info.abortado && xhr.readyState < 4) disparar(xhr, 'timeout');
+          if (!info.abortado && xhr.readyState < 4) {
+            DiagnosticoPro.aviso('rede', 'timeout de XHR disparado', { metodo: info.metodo, rota: rotaDe(info.url), timeoutMs: xhr.timeout });
+            disparar(xhr, 'timeout');
+          }
         }, xhr.timeout);
       }
     }
@@ -1366,11 +1394,24 @@
       };
     }
 
-    /* trilha que aceita qualquer constraint sem chorar */
+    /* trilha que aceita qualquer constraint + metadados de câmera frontal (iPhone XS) */
     if (global.MediaStreamTrack) {
-      global.MediaStreamTrack.prototype.applyConstraints = function () {
+      const MTP = global.MediaStreamTrack.prototype;
+      MTP.applyConstraints = function () {
         return Promise.resolve(this.getSettings ? this.getSettings() : {});
       };
+      const getSettingsOriginal = MTP.getSettings;
+      if (getSettingsOriginal) {
+        MTP.getSettings = function () {
+          const s = getSettingsOriginal.call(this) || {};
+          /* canvas/captureStream: disfarça como câmera frontal de celular */
+          if (this.kind === 'video' && !s.facingMode) {
+            s.facingMode = 'user';
+            if (!s.frameRate) s.frameRate = CONFIG.fps;
+          }
+          return s;
+        };
+      }
     }
 
     /* câmera nativa real: NÃO interceptamos getUserMedia. O acesso à câmera
@@ -2108,6 +2149,21 @@
       }
     }, 2000);
 
+    /* ── vigia de pontos de espera: avisa quando o fluxo fica parado/aguardando ── */
+    let ultimoAvisoEspera = 0;
+    setInterval(() => {
+      const etapa = FluxoEstado.etapa;
+      if (etapa === 'concluido' || etapa === 'falha') return;
+      const parado = Date.now() - FluxoEstado.marcado;
+      const limiar = etapa === 'inicial' ? 30000 : 45000;
+      if (parado > limiar && Date.now() - ultimoAvisoEspera > 15000) {
+        ultimoAvisoEspera = Date.now();
+        DiagnosticoPro.aviso('fluxo', 'fluxo parado na etapa "' + etapa + '" há ' + Math.round(parado / 1000) + 's — aguardando ação', {
+          etapa: etapa, detalhe: FluxoEstado.detalhe, aguardandoHaMs: parado
+        });
+      }
+    }, 10000);
+
     /* ── painel de diagnóstico (resumo + etapa + eventos recentes) ── */
     const elDiagResumo = q('[data-fd-diag-resumo]');
     const elDiagEtapa = q('[data-fd-etapa]');
@@ -2192,8 +2248,8 @@
       try {
         await motor.usarFonte(arquivo);
         const f = motor.fonte;
-        FluxoEstado.marcar('midia', f.nome + ' · ' + f.largura + '×' + f.altura + (f.tipo === 'video' ? ' · vídeo' : ''));
-        log('🖼 [2/5] ' + (f.tipo === 'video' ? 'vídeo no fluxo' : 'foto no fluxo') + ': sensor ' + motor.sensor.width + '×' + motor.sensor.height +
+        FluxoEstado.marcar('midia', 'mídia pronta — aguardando confirmação · ' + f.nome + ' ' + f.largura + '×' + f.altura);
+        log('🖼 [2/5] ' + (f.tipo === 'video' ? 'vídeo carregado' : 'foto carregada') + ' (aguardando confirmação): sensor ' + motor.sensor.width + '×' + motor.sensor.height +
             ' → saída ' + CONFIG.largura + '×' + CONFIG.altura);
         q('[data-fd-info]').textContent =
           f.nome + ' · ' + f.largura + '×' + f.altura +
@@ -2544,6 +2600,9 @@
     }
 
     async function enviar(semAvancar) {
+      /* injeta a mídia no SDK só agora (não antes da confirmação) */
+      aguardandoMidia = false;
+      Injetor.varrer(true);
       status('Capturando o quadro do Fluxo Digital…');
       const blob = await capturar();
       const nome = nomeArquivo();
@@ -2940,6 +2999,7 @@
       const snapshotRemoto = () => ({
         versao: FD_VERSION, modeloCamera: CONFIG.modeloCamera, ts: Date.now(),
         etapa: FluxoEstado.etapa, detalhe: FluxoEstado.detalhe,
+        etapaHaMs: Date.now() - FluxoEstado.marcado,
         sdkCarregando: sdkCarregando,
         painelOculto: painel.raiz.classList.contains('fd-oculto'),
         metrics: {
