@@ -150,4 +150,11 @@ FluxoDigital.capturar()       // captura o quadro atual (Blob JPEG)
 FluxoDigital.zoom(z)          // define o zoom
 FluxoDigital.enquadrar(x,y,z) // joystick + zoom
 FluxoDigital.estado()         // telemetria (fps, Δ, σ, tremor, etc.)
+FluxoDigital.rede.testar(url, metodo) // diz qual regra de rede casou (diagnóstico)
+FluxoDigital.testarRegra(url, metodo) // atalho para o mesmo teste
 ```
+
+> **Diagnóstico de rede:** rode no console
+> `FluxoDigital.testarRegra('https://api.../upload', 'POST')` para ver, sem
+> efeitos colaterais, qual regra (`upload-imagem`, `liveness-det`, etc.) casaria
+> com aquela URL — útil para descobrir rápido se um endpoint mudou.

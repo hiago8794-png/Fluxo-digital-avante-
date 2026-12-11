@@ -27,6 +27,26 @@ ok(typeof m.criarResposta === 'function', 'criarResposta exportada');
 ok(typeof m.Rede === 'object' && typeof m.Rede.decidir === 'function', 'Rede.decidir presente');
 ok(m.PADRAO.fps === 30 && m.CONFIG.fps === 30, 'fps padrão = 30');
 
+console.log('Integridade da config (sem undefined):');
+const chaves = ['fps', 'largura', 'altura', 'grain', 'tremorMin', 'tremorMax',
+  'exposicaoMin', 'exposicaoMax', 'vinheta', 'margemPan',
+  'perfilAutomatico', 'envioAutomatico', 'qualidadeAutomatica'];
+let semUndefined = true;
+for (let i = 0; i < chaves.length; i++) {
+  const k = chaves[i];
+  if (m.CONFIG[k] === undefined || m.PADRAO[k] === undefined) {
+    console.error('  \u2718 ' + k + ' est\u00e1 undefined');
+    semUndefined = false;
+  }
+}
+ok(semUndefined, 'CONFIG/PADRAO sem valores undefined');
+ok(m.REGRAS.every(function (r) { return r.re instanceof RegExp; }), 'todas as REGRAS t\u00eam regex v\u00e1lida');
+
+console.log('Diagn\u00f3stico de rede:');
+ok(typeof m.Rede.testar === 'function', 'Rede.testar exposto');
+const tr = m.Rede.testar('https://api.example.com/upload', 'POST');
+ok(tr && tr.nome === 'upload-imagem', 'testar(/upload) \u2192 regra "upload-imagem" (' + (tr && tr.nome) + ')');
+
 console.log('Helpers numéricos:');
 ok(m.clamp(5, 0, 3) === 3 && m.clamp(-1, 0, 3) === 0, 'clamp');
 ok(m.lerp(0, 10, 0.5) === 5, 'lerp');

@@ -6,11 +6,16 @@
  *  navegador (Vivaldi). Nenhum token/segredo entra no código-fonte.
  *
  *  Uso:
- *    node gerar-bookmarklet.js <USUARIO> <REPO> [BRANCH] [ARQUIVO]
+ *    node gerar-bookmarklet.js <USUARIO> <REPO> [BRANCH|COMMIT] [ARQUIVO]
  *
  *  Exemplos:
  *    node gerar-bookmarklet.js meuuser fluxo-digital
  *    node gerar-bookmarklet.js meuuser fluxo-digital main fluxo-digital.js
+ *    node gerar-bookmarklet.js meuuser fluxo-digital 894b0e0   # pinado no commit
+ *
+ *  Dica: para não pegar cache antigo do CDN, passe o HASH do commit (pinado).
+ *  Purge manual do jsDelivr:
+ *    https://purge.jsdelivr.net/gh/<USUARIO>/<REPO>@<BRANCH>/<ARQUIVO>
  *
  *  Saída:
  *    · imprime o bookmarklet (versão legível + versão codificada)
@@ -39,8 +44,11 @@ const urlRaw = 'https://raw.githubusercontent.com/' + usuario + '/' + repo + '/'
 
 /* ── corpo do bookmarklet (a parte depois de "javascript:") ── */
 function corpo(url) {
+  // Nota: não usamos s.async=false — em script injetado dinamicamente isso NÃO
+  // torna o carregamento síncrono; o boot() do próprio fluxo-digital.js já
+  // aguarda o DOM (DOMContentLoaded). Mantemos só a injeção direta.
   return "(function(){var s=document.createElement('script');s.src='" + url +
-         "';s.async=false;(document.head||document.documentElement).appendChild(s);})();";
+         "';(document.head||document.documentElement).appendChild(s);})();";
 }
 
 const bkJsdelivr = 'javascript:' + corpo(urlJsdelivr);
