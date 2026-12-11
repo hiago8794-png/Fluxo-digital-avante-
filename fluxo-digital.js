@@ -104,7 +104,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.9.2';
+  const FD_VERSION = '3.9.3';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -1924,12 +1924,19 @@
       const sel = doc.createElement('div');
       sel.className = 'fd-sel';
       sel.setAttribute('data-fd-own', '1');
+      /* input de arquivo PRÓPRIO do seletor: não depende do painel oculto */
       sel.innerHTML = '<div class="fd-sel-titulo">Enviar foto ou vídeo</div>' +
-                      '<button class="fd-btn primario" type="button">📷 Escolher mídia</button>';
+                      '<button class="fd-btn primario" type="button">📷 Escolher foto ou vídeo</button>' +
+                      '<input type="file" accept="image/*,video/*" style="display:none">';
       doc.body.appendChild(sel);
+      const inpSel = sel.querySelector('input[type=file]');
       sel.querySelector('button').addEventListener('click', () => {
-        const inp = q('[data-fd-arquivo]');
-        if (inp) inp.click();
+        if (inpSel) inpSel.click();
+      });
+      /* ao escolher a mídia, o seletor some automaticamente (ocultarSeletor em usarArquivo) */
+      inpSel.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) usarArquivo(f);
       });
       seletorRemoto = sel;
     }
