@@ -265,7 +265,7 @@ const server = http.createServer((req, res) => {
       return res.end('404 · não encontrado');
     }
     res.fdResumo = mime(arquivo).split(';')[0] + ' · ' + dados.length + ' bytes';
-    res.writeHead(200, { 'content-type': mime(arquivo) });
+    res.writeHead(200, { 'content-type': mime(arquivo), 'cache-control': 'no-store' });
     res.end(dados);
   });
 });

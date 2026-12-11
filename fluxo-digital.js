@@ -91,7 +91,7 @@
     watchdogMs: 1200,
     protecaoMs: 250,         // vigia do stream: re-verifica o <video> do SDK sem repor em loop
     redeModo: 'seletivo',    // 'seletivo' | 'tudo' | 'passagem'
-    modoObservacao: true,    // padrão: observa e registra sem mascarar rede nem substituir a câmera
+    modoObservacao: false,   // padrão: ativo (injeção + máscara) — o celular mostra o seletor/injetor
     vinheta: 0.14,
     endpointEnvio: '/fluxo-digital/upload',
     remotoOcultarPainel: true,   // no modo remoto, esconde o painel do celular após injetar a mídia
@@ -106,7 +106,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.12.0';
+  const FD_VERSION = '3.12.1';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -2035,40 +2035,37 @@
       if (tit) tit.textContent = 'Mídia pronta — ajuste no PC ou confirme aqui';
     };
     if (modoRemoto) {
-      /* celular: em modo ativo, só um seletor mínimo — o painel completo fica só
-         no PC. Em observação, fica tudo limpo: o script só observa e reporta. */
+      /* celular (modo remoto): sempre mostra um seletor mínimo de confirmação —
+         o painel completo fica só no PC. Assim o operador vê na hora que o
+         bookmarklet funcionou (feedback visual), mesmo antes de injetar mídia. */
       ocultarPainel();
-      if (CONFIG.modoObservacao) {
-        log('👁 [observação] celular em espera — capture com a câmera real; acompanhe pelos logs no PC.');
-      } else {
-        const sel = doc.createElement('div');
-        sel.className = 'fd-sel';
-        sel.setAttribute('data-fd-own', '1');
-        sel.innerHTML = '<div class="fd-sel-titulo">Enviar foto ou vídeo</div>' +
-                        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">' +
-                        '<button class="fd-btn primario" data-fd-escolher type="button">📷 Escolher foto ou vídeo</button>' +
-                        '<button class="fd-btn primario" data-fd-confirmar type="button" style="display:none">✅ Confirmar envio</button>' +
-                        '<button class="fd-btn" data-fd-trocar type="button" style="display:none">↺ Trocar</button>' +
-                        '</div>' +
-                        '<input type="file" accept="image/*,video/*" style="display:none">';
-        doc.body.appendChild(sel);
-        const inpSel = sel.querySelector('input[type=file]');
-        sel.querySelector('[data-fd-escolher]').addEventListener('click', () => {
-          if (inpSel) inpSel.click();
-        });
-        sel.querySelector('[data-fd-trocar]').addEventListener('click', () => {
-          if (inpSel) inpSel.click();
-        });
-        sel.querySelector('[data-fd-confirmar]').addEventListener('click', () => {
-          log('👆 confirmação manual no celular — enviando…');
-          enviar().catch(function (er) { log('❌ envio manual falhou: ' + ((er && er.message) || er)); });
-        });
-        inpSel.addEventListener('change', (e) => {
-          const f = e.target.files && e.target.files[0];
-          if (f) usarArquivo(f);
-        });
-        seletorRemoto = sel;
-      }
+      const sel = doc.createElement('div');
+      sel.className = 'fd-sel';
+      sel.setAttribute('data-fd-own', '1');
+      sel.innerHTML = '<div class="fd-sel-titulo">🟢 Fluxo Digital conectado — aguardando o PC</div>' +
+                      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">' +
+                      '<button class="fd-btn primario" data-fd-escolher type="button">📷 Escolher foto ou vídeo</button>' +
+                      '<button class="fd-btn primario" data-fd-confirmar type="button" style="display:none">✅ Confirmar envio</button>' +
+                      '<button class="fd-btn" data-fd-trocar type="button" style="display:none">↺ Trocar</button>' +
+                      '</div>' +
+                      '<input type="file" accept="image/*,video/*" style="display:none">';
+      doc.body.appendChild(sel);
+      const inpSel = sel.querySelector('input[type=file]');
+      sel.querySelector('[data-fd-escolher]').addEventListener('click', () => {
+        if (inpSel) inpSel.click();
+      });
+      sel.querySelector('[data-fd-trocar]').addEventListener('click', () => {
+        if (inpSel) inpSel.click();
+      });
+      sel.querySelector('[data-fd-confirmar]').addEventListener('click', () => {
+        log('👆 confirmação manual no celular — enviando…');
+        enviar().catch(function (er) { log('❌ envio manual falhou: ' + ((er && er.message) || er)); });
+      });
+      inpSel.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) usarArquivo(f);
+      });
+      seletorRemoto = sel;
     }
 
     /* ── log em lote (rAF) ── */
