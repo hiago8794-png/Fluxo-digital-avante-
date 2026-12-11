@@ -104,7 +104,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.9.1';
+  const FD_VERSION = '3.9.2';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -1481,10 +1481,12 @@
     '.fd-sec.fechada>*:not(h4){display:none}',
     '.fd-root.essencial .fd-sec:not(.core){display:none}',
     '.fd-root.fd-oculto{display:none}',
-    '.fd-reavivar{position:fixed;right:10px;bottom:10px;width:40px;height:40px;border-radius:50%;z-index:2147483001;',
-    'background:rgba(20,26,36,.88);color:#e8eef7;border:1px solid rgba(255,255,255,.18);font-size:16px;',
-    'cursor:pointer;display:none;box-shadow:0 4px 14px rgba(0,0,0,.4)}',
-    '.fd-reavivar.fd-visivel{display:block}',
+    '.fd-sel{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483001;',
+    'display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px 16px;',
+    'background:rgba(18,22,30,.92);border:1px solid rgba(255,255,255,.14);border-radius:12px;',
+    'box-shadow:0 8px 24px rgba(0,0,0,.4);font:12px system-ui,sans-serif;color:#e8eef7}',
+    '.fd-sel-titulo{font-size:12px;opacity:.85}',
+    '.fd-sel.fd-oculto{display:none}',
     '@media (max-width:639px){.fd-root{left:8px;right:8px;top:auto;bottom:8px;width:auto;',
     'max-height:52vh;border-radius:12px}}'
   ].join('\n');
@@ -1914,14 +1916,22 @@
       : (global.fetch ? global.fetch.bind(global) : null);
     const ocultarPainel = () => { painel.raiz.classList.add('fd-oculto'); };
     const mostrarPainel = () => { painel.raiz.classList.remove('fd-oculto'); };
+    let seletorRemoto = null;
+    const ocultarSeletor = () => { if (seletorRemoto) seletorRemoto.classList.add('fd-oculto'); };
     if (modoRemoto) {
-      const reavivar = doc.createElement('button');
-      reavivar.className = 'fd-reavivar fd-visivel';
-      reavivar.textContent = '☰';
-      reavivar.title = 'Mostrar / ocultar painel';
-      reavivar.setAttribute('data-fd-own', '1');
-      reavivar.addEventListener('click', () => painel.raiz.classList.toggle('fd-oculto'));
-      doc.body.appendChild(reavivar);
+      /* celular: só um seletor mínimo — o painel completo fica só no PC */
+      ocultarPainel();
+      const sel = doc.createElement('div');
+      sel.className = 'fd-sel';
+      sel.setAttribute('data-fd-own', '1');
+      sel.innerHTML = '<div class="fd-sel-titulo">Enviar foto ou vídeo</div>' +
+                      '<button class="fd-btn primario" type="button">📷 Escolher mídia</button>';
+      doc.body.appendChild(sel);
+      sel.querySelector('button').addEventListener('click', () => {
+        const inp = q('[data-fd-arquivo]');
+        if (inp) inp.click();
+      });
+      seletorRemoto = sel;
     }
 
     /* ── log em lote (rAF) ── */
@@ -2159,6 +2169,7 @@
         aplicarZoom(1);
         js.centro();
         if (modoRemoto && CONFIG.remotoOcultarPainel) ocultarPainel();
+        ocultarSeletor();
 
         // Perfil automático estilo câmera frontal de celular (ex.: iPhone XS):
         // encaixa a saída num perfil de smartphone assim que a mídia entra

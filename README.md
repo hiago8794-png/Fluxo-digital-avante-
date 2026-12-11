@@ -183,9 +183,9 @@ ssh -R 80:localhost:8080 nokey@localhost.run
 1. Abra no PC: `https://<SEU_TUNEL>/gerenciador?token=<TOKEN_IMPRESSO>`.
 2. Na página do gerenciador, copie o **bookmarklet do celular**.
 3. Instale esse bookmarklet no navegador do celular e clique na página da Veriff/Uber.
-4. A aba do celular passa a enviar estado/logs e receber comandos (zoom, posição,
-   rotação, perfil de câmera, enviar, mostrar/ocultar painel). Ao injetar a mídia,
-   o painel do celular se esconde automaticamente (botão ☰ reexibe).
+4. No celular aparece apenas um seletor mínimo (escolher foto/vídeo); ao escolher,
+   o seletor some e a tela fica limpa. O painel completo fica só no PC — o celular
+   envia a mídia/estado e recebe os comandos (zoom, posição, rotação, perfil, enviar).
 
 > O token de sessão é **gerado a cada start** (`node servidor.js`) — nada de token
 > hardcoded no código-fonte. O modo remoto só ativa quando a página do celular é
