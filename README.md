@@ -41,6 +41,12 @@ São apenas o **formato do quadro** do stream (as proporções que o SDK de
 selfie/liveness espera). Não resolvem, por si sós, travamento de rede ou de
 fluxo. A lista fica em `PADRAO.perfisCamera` no `fluxo-digital.js`.
 
+Ao injetar uma **imagem**, o script ajusta automaticamente a saída para o
+perfil `perfilAutomatico` (padrão `1080×1920` — iPhone Pro Max selfie) e
+**envia a foto ao fluxo do SDK sozinho** (`envioAutomatico`). O botão "Usar
+câmera" foi removido; o fluxo fica focado em selecionar/injetar a foto
+diretamente.
+
 ---
 
 ## Logs passo a passo

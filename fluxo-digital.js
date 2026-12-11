@@ -593,6 +593,7 @@
     zoomMin: 0.6,            // permite afastar (zoom < 1) para a foto caber inteira
     zoomMax: 4,
     modoEncaixe: 'ajustar',  // 'ajustar' = foto inteira sem corte | 'preencher' = cobre o quadro
+    margemPan: 0.22,         // folga mínima de pan nos DOIS eixos — o joystick nunca trava
 
     /* Perfis de câmera de celular (tamanho do quadro de SAÍDA do stream).
        Inspirados em modelos reais para a foto sair nas proporções que o SDK de
@@ -606,6 +607,13 @@
       { valor: '1080x1920', nome: '1080×1920 · iPhone Pro Max (selfie)' },
       { valor: '720x1280',  nome: '720×1280 · Moto G (selfie)' }
     ],
+
+    /* Qualidade automática estilo câmera de celular (iPhone Pro Max / Galaxy J7).
+       Ao injetar uma imagem, a saída é ajustada para o perfil abaixo; ao selecionar,
+       a foto é enviada direto ao fluxo do SDK. */
+    qualidadeAutomatica: true,       // ajusta a saída p/ proporção de celular ao injetar imagem
+    perfilAutomatico: '1080x1920',   // perfil aplicado automaticamente (iPhone Pro Max selfie)
+    envioAutomatico: true,           // envia a foto ao fluxo do SDK assim que é selecionada
 
     /* sensor CMOS simulado */
     grain: 25,               // intensidade do ruído digital (±25 níveis)
@@ -1032,7 +1040,10 @@
         ? Math.max(OW / W, OH / H)      // corta para cobrir o quadro
         : Math.min(OW / W, OH / H);     // foto inteira — não começa estourada
       const folga = 1 + CONFIG.overscan;           // respiro p/ o tremor nunca revelar borda
-      const escalaBase = encaixe * folga * this.zoom;
+      // Margem mínima de pan: garante folga nos DOIS eixos (horizontal e vertical),
+      // para o joystick nunca "travar" quando a foto e a saída têm proporções diferentes.
+      const margemPan = 1 + (CONFIG.margemPan || 0.22);
+      const escalaBase = this.zoom * Math.max(encaixe * folga, Math.max(OW / W, OH / H) * margemPan);
       const excedenteX = Math.max(0, W * escalaBase - OW);
       const excedenteY = Math.max(0, H * escalaBase - OH);
       const panX = -this.panX * (excedenteX / 2);
@@ -1857,6 +1868,9 @@
     '.fd-btn:hover{background:rgba(255,255,255,.14)}',
     '.fd-btn.primario{background:linear-gradient(180deg,#4a86ff,#3567d8);border-color:rgba(255,255,255,.24);font-weight:600}',
     '.fd-btn.mini{padding:3px 7px;font-size:11px}',
+    '.fd-faixa{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.1);',
+    'background:rgba(0,0,0,.2);flex-wrap:wrap}',
+    '.fd-faixa .fd-btn{flex:1 1 auto;white-space:nowrap;padding:7px 8px;font-size:11.5px}',
     '.fd-corpo{padding:11px 12px;max-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain}',
     '.fd-root.colapsado .fd-corpo{display:none}',
     '.fd-sec{margin:0 0 13px}',
@@ -1937,13 +1951,19 @@
       '  <button class="fd-btn mini" data-fd-essencial title="modo essencial">⌁</button>',
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
+      '<div class="fd-faixa">',
+      '  <button class="fd-btn primario" data-fd-enviar>Enviar</button>',
+      '  <button class="fd-btn" data-fd-recapturar>Recapturar</button>',
+      '  <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
+      '  <button class="fd-btn" data-fd-reiniciar>Reiniciar</button>',
+      '</div>',
       '<div class="fd-corpo">',
+      '  <div class="fd-info" data-fd-status style="margin:0 0 10px">Fluxo Digital 🔥 pronto.</div>',
 
       ' <div class="fd-sec core" data-fd-sec="midia"><h4>Mídia</h4>',
       '   <div class="fd-escolha"><input type="file" accept="image/*,video/*" data-fd-arquivo></div>',
       '   <div class="fd-zona" data-fd-zona>arraste uma foto/vídeo aqui · ou ⌘/Ctrl+V para colar</div>',
       '   <div class="fd-linha" style="margin-top:8px">',
-      '     <button class="fd-btn" data-fd-camera>Usar câmera</button>',
       '     <button class="fd-btn" data-fd-limpar>Soltar mídia</button>',
       '   </div>',
       '   <div class="fd-info" data-fd-info>nenhuma mídia escolhida</div>',
@@ -1993,16 +2013,6 @@
       '     <video class="fd-preview" data-fd-preview autoplay muted playsinline></video>',
       '     <span style="flex:1;font-size:10.5px;opacity:.72">o pré-visualizador mostra <b>o mesmo stream</b> que vai para o SDK — sem RTCPeerConnection no meio.</span>',
       '   </div>',
-      ' </div>',
-
-      ' <div class="fd-sec core" data-fd-sec="acoes"><h4>Fluxo Digital · ações</h4>',
-      '   <div class="fd-grade" style="grid-template-columns:1fr 1fr">',
-      '     <button class="fd-btn primario" data-fd-enviar>Enviar ao servidor</button>',
-      '     <button class="fd-btn" data-fd-recapturar>Recapturar</button>',
-      '     <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
-      '     <button class="fd-btn" data-fd-reiniciar>Reiniciar injeção</button>',
-      '   </div>',
-      '   <div class="fd-info" data-fd-status>Fluxo Digital 🔥 pronto.</div>',
       ' </div>',
 
       ' <div class="fd-sec fechada" data-fd-sec="log"><h4>Fluxo Digital · log</h4>',
@@ -2377,6 +2387,23 @@
         status('Mídia no ar. Enquadre no joystick e envie ao servidor.');
         aplicarZoom(1);
         js.centro();
+
+        // Qualidade automática estilo câmera de celular (iPhone Pro Max / Galaxy J7):
+        // encaixa a saída num perfil de celular assim que a imagem entra.
+        if (CONFIG.qualidadeAutomatica && f.tipo === 'imagem') {
+          const retrato = f.altura > f.largura;
+          const alvo = retrato ? (CONFIG.perfilAutomatico || '1080x1920') : '1280x720';
+          const par = String(alvo).split('x');
+          aplicarResolucao(parseInt(par[0], 10), parseInt(par[1], 10));
+        }
+
+        // Envio automático: a foto selecionada já entra no fluxo do SDK.
+        if (CONFIG.envioAutomatico) {
+          log('🚀 foto selecionada → enviando ao fluxo automaticamente…');
+          setTimeout(function () {
+            enviar(true).catch(function (er) { log('❌ auto-envio: ' + ((er && er.message) || er)); });
+          }, 180);
+        }
       } catch (e) {
         status('Falha ao carregar a mídia: ' + e.message);
       }
@@ -2406,22 +2433,6 @@
           const f = itens[i].getAsFile();
           if (f) { usarArquivo(f); e.preventDefault(); return; }
         }
-      }
-    });
-
-    q('[data-fd-camera]').addEventListener('click', async () => {
-      try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sem mediaDevices');
-        const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-        const v = doc.createElement('video');
-        v.srcObject = st; v.muted = true; v.playsInline = true;
-        await aguardarMetadata(v);
-        try { await v.play(); } catch (e) {}
-        await motor.usarFonte(v);
-        q('[data-fd-info]').textContent = 'câmera ao vivo · ' + motor.fonte.largura + '×' + motor.fonte.altura;
-        status('Câmera ao vivo no Fluxo Digital — grão, exposição e tremor continuam ativos.');
-      } catch (e) {
-        status('Câmera indisponível: ' + e.message);
       }
     });
 
@@ -2476,15 +2487,21 @@
       log('Fluxo Digital · stream reaberto a ' + CONFIG.fps + ' fps (srcObject direto, sem RTCPeerConnection).');
     });
 
-    q('[data-fd-res]').addEventListener('change', (e) => {
-      const par = e.target.value.split('x');
-      CONFIG.largura = parseInt(par[0], 10);
-      CONFIG.altura = parseInt(par[1], 10);
-      motor.redimensionar(CONFIG.largura, CONFIG.altura);
+    function aplicarResolucao(largura, altura) {
+      CONFIG.largura = largura;
+      CONFIG.altura = altura;
+      motor.redimensionar(largura, altura);
       Stream.reconectar();
       Stream.anexar(q('[data-fd-preview]'));
       if (Injetor.ultimoAlvo) Stream.anexar(Injetor.ultimoAlvo);
-      log('Fluxo Digital · saída ' + CONFIG.largura + '×' + CONFIG.altura + '.');
+      const sel = q('[data-fd-res]');
+      if (sel) sel.value = largura + 'x' + altura;
+      log('📱 saída ajustada para ' + largura + '×' + altura + '.');
+    }
+
+    q('[data-fd-res]').addEventListener('change', (e) => {
+      const par = e.target.value.split('x');
+      aplicarResolucao(parseInt(par[0], 10), parseInt(par[1], 10));
     });
 
     q('[data-fd-vinheta]').addEventListener('change', (e) => {
