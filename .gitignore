@@ -1,0 +1,17 @@
+# dependências
+node_modules/
+
+# segredos / ambiente (nunca commitar token)
+.env
+.env.*
+*.pem
+*.key
+
+# artefatos gerados (regenere com: node gerar-bookmarklet.js)
+bookmarklet.txt
+bookmarklet.html
+
+# logs e temporários
+*.log
+.DS_Store
+Thumbs.db

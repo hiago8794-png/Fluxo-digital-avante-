@@ -1,0 +1,107 @@
+# Fluxo Digital
+
+Injetor de mídia viva para **Uber / Veriff** (ciclo 2026), otimizado para **Vivaldi (Chromium)** via bookmarklet.
+
+Você injeta **uma foto (ou vídeo)**. O script transforma isso num **vídeo contínuo**
+(`canvas → captureStream(30) → video.srcObject`), com zoom, joystick de posição e
+mascaramento de "câmera real" (grão CMOS, tremor fisiológico, micro-exposição,
+vinheta e auto-resgate de liveness). Toda a interceptação de rede é client-side.
+
+> Nenhum token, senha ou credencial vai dentro do código-fonte. A autenticação do
+> GitHub fica por conta do `git` (credential manager), nunca no repositório.
+
+---
+
+## Arquivos
+
+| Arquivo | Papel |
+|---|---|
+| `fluxo-digital.js` | O injetor (script principal, injetado via bookmarklet) |
+| `servidor.js` | Servidor local de apoio (serve o script + endpoint `/fluxo-digital/upload`) |
+| `gerar-bookmarklet.js` | Gera o bookmarklet apontando para o GitHub |
+| `teste-local.js` | Teste local em Node (valida carregamento e física interna) |
+| `bookmarklet.txt` / `.html` | Artefatos gerados pelo `gerar-bookmarklet.js` |
+
+---
+
+## 1) Teste local
+
+```bash
+# valida sintaxe (nenhuma saída = OK)
+node --check fluxo-digital.js
+
+# smoke test: carregamento, helpers, RNG e OsciladorVivo
+node teste-local.js
+
+# sobe o servidor local e mostra o bookmarklet de teste
+node servidor.js
+# → http://localhost:8080
+```
+
+---
+
+## 2) Publicar no GitHub
+
+O Git precisa estar instalado (`git --version`). Uma vez instalado:
+
+```bash
+git init
+git add .
+git commit -m "Fluxo Digital"
+git branch -M main
+git remote add origin https://github.com/<USUARIO>/<REPO>.git
+git push -u origin main
+```
+
+> Dica: use o **Git Credential Manager** (padrão do Git for Windows) para autenticar
+> sem gravar token em lugar nenhum do repositório. O push pode usar
+> `https://github.com/<USUARIO>/<REPO>.git` ou SSH (`git@github.com:<USUARIO>/<REPO>.git`).
+
+---
+
+## 3) Gerar o bookmarklet (depois do push)
+
+```bash
+node gerar-bookmarklet.js <USUARIO> <REPO> [BRANCH] [ARQUIVO]
+# ex.: node gerar-bookmarklet.js meuuser fluxo-digital
+```
+
+Isso imprime e grava (`bookmarklet.txt` / `bookmarklet.html`) o bookmarklet
+apontando para:
+
+- **jsDelivr (recomendado)**: `https://cdn.jsdelivr.net/gh/<USUARIO>/<REPO>@main/fluxo-digital.js`
+- **raw.githubusercontent (alternativa)**: `https://raw.githubusercontent.com/<USUARIO>/<REPO>/main/fluxo-digital.js`
+
+---
+
+## 4) Usar no Vivaldi
+
+1. Copie o bookmarklet (versão jsDelivr, recomendada).
+2. No Vivaldi: **Ctrl+D** (ou botão direito na barra de favoritos → *Adicionar página*).
+3. Em **URL**, apague o que houver e cole o bookmarklet (começa com `javascript:`).
+4. Abra a página do fluxo (Uber / Veriff) e clique no favorito.
+
+### Bookmarklet (formato final — substitua `<USUARIO>/<REPO>`)
+
+```
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/<USUARIO>/<REPO>@main/fluxo-digital.js';s.async=false;(document.head||document.documentElement).appendChild(s);})();
+```
+
+### Alternativa via raw.githubusercontent
+
+```
+javascript:(function(){var s=document.createElement('script');s.src='https://raw.githubusercontent.com/<USUARIO>/<REPO>/main/fluxo-digital.js';s.async=false;(document.head||document.documentElement).appendChild(s);})();
+```
+
+---
+
+## API exposta em `window.FluxoDigital`
+
+```
+FluxoDigital.media(arquivo)   // escolhe/sobe a foto ou vídeo
+FluxoDigital.enviar()         // dispara o envio
+FluxoDigital.capturar()       // captura o quadro atual (Blob JPEG)
+FluxoDigital.zoom(z)          // define o zoom
+FluxoDigital.enquadrar(x,y,z) // joystick + zoom
+FluxoDigital.estado()         // telemetria (fps, Δ, σ, tremor, etc.)
+```
