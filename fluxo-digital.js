@@ -102,10 +102,79 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.4.0';
+  const FD_VERSION = '4.0.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
+
+  /* ══════════════════════════════════════════════════════════════════════════
+     DiagnosticoPro — registro estruturado de eventos (níveis, categorias, hora).
+     Cada evento tem: id, categoria, nível, horário, descrição e detalhes.
+     Níveis: INFO · SUCCESS · WARNING · ERROR · CRITICAL.
+     ══════════════════════════════════════════════════════════════════════════ */
+  const DiagnosticoPro = {
+    eventos: [],
+    contadores: { INFO: 0, SUCCESS: 0, WARNING: 0, ERROR: 0, CRITICAL: 0 },
+    _id: 0,
+    _max: 500,
+
+    registrar(categoria, nivel, descricao, detalhes) {
+      try {
+        this._id++;
+        const ev = {
+          id: this._id,
+          categoria: categoria || 'geral',
+          nivel: nivel || 'INFO',
+          horario: new Date().toISOString(),
+          descricao: descricao || '',
+          detalhes: detalhes || null
+        };
+        this.eventos.push(ev);
+        if (this.eventos.length > this._max) this.eventos.splice(0, this.eventos.length - this._max);
+        this.contadores[ev.nivel] = (this.contadores[ev.nivel] || 0) + 1;
+        return ev;
+      } catch (e) { return null; }
+    },
+
+    info(c, d, t) { return this.registrar(c, 'INFO', d, t); },
+    sucesso(c, d, t) { return this.registrar(c, 'SUCCESS', d, t); },
+    aviso(c, d, t) { return this.registrar(c, 'WARNING', d, t); },
+    erro(c, d, t) { return this.registrar(c, 'ERROR', d, t); },
+    critico(c, d, t) { return this.registrar(c, 'CRITICAL', d, t); },
+
+    resumo() {
+      const erros = this.eventos.filter(function (e) {
+        return e.nivel === 'ERROR' || e.nivel === 'CRITICAL';
+      }).length;
+      return {
+        total: this.eventos.length,
+        erros: erros,
+        porNivel: Object.assign({}, this.contadores),
+        ultimo: this.eventos.length ? this.eventos[this.eventos.length - 1] : null
+      };
+    },
+
+    exportar(formato) {
+      const cab = 'Fluxo Digital v' + FD_VERSION + ' — relatório de diagnóstico';
+      if (formato === 'json') {
+        return JSON.stringify({
+          app: 'Fluxo Digital', versao: FD_VERSION,
+          gerado: new Date().toISOString(),
+          resumo: this.resumo(), eventos: this.eventos
+        }, null, 2);
+      }
+      const linhas = this.eventos.map(function (e) {
+        return '[' + e.nivel + '] ' + e.horario + ' · ' + e.categoria + ' · ' + e.descricao +
+               (e.detalhes ? ' · ' + JSON.stringify(e.detalhes) : '');
+      });
+      return cab + '\n' + linhas.join('\n');
+    },
+
+    limpar() {
+      this.eventos = [];
+      this.contadores = { INFO: 0, SUCCESS: 0, WARNING: 0, ERROR: 0, CRITICAL: 0 };
+    }
+  };
 
   /* ═══ 1 · UTILIDADES ═══ */
 
@@ -139,6 +208,7 @@
   }
 
   function log(linha) {
+    DiagnosticoPro.info('sistema', linha);
     const fd = global.FluxoDigital;
     if (fd && fd._log) fd._log(linha);
     else if (global.console) console.log('[Fluxo Digital 🔥]', linha);
@@ -1350,6 +1420,14 @@
     '.fd-faixa .fd-btn{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:12px;',
     'min-width:34px;text-align:center}',
     '.fd-faixa .fd-btn.primario{flex:1 1 auto}',
+    '.fd-abas{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid rgba(255,255,255,.08);',
+    'background:rgba(0,0,0,.14);overflow-x:auto;flex-wrap:nowrap}',
+    '.fd-aba{flex:0 0 auto;padding:6px 10px;font-size:11.5px;color:#a9bad2;background:transparent;',
+    'border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer}',
+    '.fd-aba:hover{color:#e8eef7;background:rgba(255,255,255,.05)}',
+    '.fd-aba.ativa{color:#7fd7ff;background:rgba(0,150,255,.12);border-color:rgba(0,170,255,.25);',
+    'box-shadow:inset 0 -2px 0 #22d3ee}',
+    '.fd-tab{display:block}.fd-tab[hidden]{display:none}',
     '.fd-corpo{padding:11px 12px;max-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain}',
     '.fd-root.colapsado .fd-corpo{display:none}',
     '.fd-sec{margin:0 0 13px}',
@@ -1426,8 +1504,7 @@
     raiz.innerHTML = [
       '<div class="fd-head" data-fd-head>',
       '  <span class="fd-dot"></span>',
-      '  <span class="fd-titulo">Fluxo Digital 🔥<small>v' + FD_VERSION + ' · veriff · uber · liveness contínuo</small></span>',
-      '  <button class="fd-btn mini" data-fd-essencial title="modo essencial">⌁</button>',
+      '  <span class="fd-titulo">Fluxo Digital 🔥<small>v' + FD_VERSION + ' · fluxo de mídia</small></span>',
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
       '<div class="fd-faixa">',
@@ -1440,20 +1517,34 @@
       '  <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
       '  <button class="fd-btn" data-fd-reiniciar>Reiniciar</button>',
       '</div>',
+      '<div class="fd-abas">',
+      '  <button class="fd-aba ativa" data-fd-aba="principal">Principal</button>',
+      '  <button class="fd-aba" data-fd-aba="midia">Mídia</button>',
+      '  <button class="fd-aba" data-fd-aba="diagnostico">Diagnóstico</button>',
+      '  <button class="fd-aba" data-fd-aba="logs">Logs</button>',
+      '  <button class="fd-aba" data-fd-aba="config">Config</button>',
+      '</div>',
       '<div class="fd-corpo">',
-      '  <div class="fd-info" data-fd-status style="margin:0 0 10px">Fluxo Digital 🔥 pronto.</div>',
 
-      ' <div class="fd-sec core" data-fd-sec="midia"><h4>Mídia</h4>',
+      ' <div class="fd-tab" data-fd-tab="principal">',
+      '   <div class="fd-info" data-fd-status style="margin:0 0 8px">Fluxo Digital 🔥 pronto.</div>',
+      '   <div class="fd-info" data-fd-info>nenhuma mídia escolhida</div>',
+      '   <div class="fd-linha" style="margin-top:8px">',
+      '     <video class="fd-preview" data-fd-preview autoplay muted playsinline></video>',
+      '     <span style="flex:1;font-size:10.5px;opacity:.72">o pré-visualizador mostra o mesmo fluxo que vai para o alvo.</span>',
+      '   </div>',
+      '   <div class="fd-grade" data-fd-grade style="margin-top:8px"></div>',
+      '   <span class="fd-alvo" data-fd-alvo style="margin-top:8px">procurando vídeo do SDK…</span>',
+      ' </div>',
+
+      ' <div class="fd-tab" data-fd-tab="midia" hidden>',
       '   <div class="fd-escolha"><input type="file" accept="image/*,video/*" data-fd-arquivo></div>',
       '   <div class="fd-zona" data-fd-zona>arraste uma foto/vídeo aqui · ou ⌘/Ctrl+V para colar</div>',
       '   <div class="fd-linha" style="margin-top:8px">',
       '     <button class="fd-btn" data-fd-limpar>Soltar mídia</button>',
       '   </div>',
-      '   <div class="fd-info" data-fd-info>nenhuma mídia escolhida</div>',
-      ' </div>',
-
-      ' <div class="fd-sec core" data-fd-sec="enquadramento"><h4>Enquadramento</h4>',
-      '   <div class="fd-joystick" data-fd-js tabindex="0" role="application" aria-label="Joystick do Fluxo Digital">',
+      '   <div class="fd-info" data-fd-info-tecnica>—</div>',
+      '   <div class="fd-joystick" data-fd-js tabindex="0" role="application" aria-label="Joystick">',
       '     <div class="fd-knob" data-fd-knob></div></div>',
       '   <div class="fd-linha"><label>Zoom</label><input type="range" class="fd-rng" min="0.6" max="4" step="0.02" value="1" data-fd-zoom>',
       '     <output data-fd-zoom-out>1,00×</output></div>',
@@ -1461,7 +1552,23 @@
       '   <div class="fd-info">← ↑ → ↓ mover · +/− zoom · 0 centraliza · Ctrl/⌘+Enter envia</div>',
       ' </div>',
 
-      ' <div class="fd-sec fechada" data-fd-sec="cmos"><h4>Sensor CMOS</h4>',
+      ' <div class="fd-tab" data-fd-tab="diagnostico" hidden>',
+      '   <div class="fd-info" data-fd-diag-resumo>sem erros registrados</div>',
+      '   <div class="fd-rede" data-fd-rede style="margin-top:6px">nenhuma requisição interceptada ainda</div>',
+      '   <div class="fd-log" data-fd-diag-recentes style="margin-top:6px"></div>',
+      ' </div>',
+
+      ' <div class="fd-tab" data-fd-tab="logs" hidden>',
+      '   <div class="fd-linha" style="margin:0 0 6px;flex-wrap:wrap">',
+      '     <button class="fd-btn mini" data-fd-exportar-json>Exportar JSON</button>',
+      '     <button class="fd-btn mini" data-fd-exportar-txt>Exportar TXT</button>',
+      '     <button class="fd-btn mini" data-fd-copiar>Copiar</button>',
+      '     <button class="fd-btn mini" data-fd-limpar-log>Limpar</button>',
+      '   </div>',
+      '   <div class="fd-log" data-fd-log></div>',
+      ' </div>',
+
+      ' <div class="fd-tab" data-fd-tab="config" hidden>',
       '   <div class="fd-linha"><label>Grão</label><input type="range" class="fd-rng" min="0" max="48" step="1" value="' + CONFIG.grain + '" data-fd-grain>',
       '     <output data-fd-grain-out>' + CONFIG.grain + '</output></div>',
       '   <div class="fd-linha"><label>Tremor</label><input type="range" class="fd-rng" min="' + PADRAO.tremorMin + '" max="' + PADRAO.tremorMax + '" step="1" value="' + PADRAO.tremorMax + '" data-fd-tremor>',
@@ -1473,32 +1580,15 @@
       '   <div class="fd-linha"><label>Saída</label><select class="fd-selecao" data-fd-res>',
       '     ' + opcoesRes,
       '   </select></div>',
+      '   <div class="fd-linha"><label>Modo rede</label><select class="fd-selecao" data-fd-modo>',
+      '     <option value="seletivo">seletivo</option>',
+      '     <option value="tudo">tudo</option>',
+      '     <option value="passagem">passagem</option>',
+      '   </select></div>',
       '   <div class="fd-linha">',
-      '     <label class="fd-switch"><input type="checkbox" data-fd-vinheta' + (CONFIG.vinheta ? ' checked' : '') + '> vinheta de lente</label>',
+      '     <label class="fd-switch"><input type="checkbox" data-fd-vinheta' + (CONFIG.vinheta ? ' checked' : '') + '> vinheta</label>',
       '     <label class="fd-switch"><input type="checkbox" data-fd-auto checked> auto-resgate</label>',
       '   </div>',
-      ' </div>',
-
-      ' <div class="fd-sec fechada" data-fd-sec="rede"><h4>Rede invisível</h4>',
-      '   <div class="fd-linha"><label>Modo</label><select class="fd-selecao" data-fd-modo>',
-      '     <option value="seletivo">seletivo — só o que casa com regra</option>',
-      '     <option value="tudo">tudo passa pelo mock</option>',
-      '     <option value="passagem">passagem — desligado</option>',
-      '   </select></div>',
-      '   <div class="fd-rede" data-fd-rede>nenhuma requisição interceptada ainda</div>',
-      ' </div>',
-
-      ' <div class="fd-sec fechada" data-fd-sec="telemetria"><h4>Telemetria</h4>',
-      '   <span class="fd-alvo" data-fd-alvo>procurando vídeo do SDK…</span>',
-      '   <div class="fd-grade" data-fd-grade style="margin-top:7px"></div>',
-      '   <div class="fd-linha" style="margin-top:8px">',
-      '     <video class="fd-preview" data-fd-preview autoplay muted playsinline></video>',
-      '     <span style="flex:1;font-size:10.5px;opacity:.72">o pré-visualizador mostra <b>o mesmo stream</b> que vai para o SDK — sem RTCPeerConnection no meio.</span>',
-      '   </div>',
-      ' </div>',
-
-      ' <div class="fd-sec fechada" data-fd-sec="log"><h4>Fluxo Digital · log</h4>',
-      '   <div class="fd-log" data-fd-log></div>',
       ' </div>',
 
       '</div>'
@@ -1757,7 +1847,14 @@
   /* ═══ 10 · LIGAÇÃO DE TUDO ═══ */
 
   function boot() {
+    /* inicialização idempotente: nunca roda duas vezes na mesma página */
+    if (global.FluxoDigital && global.FluxoDigital._iniciado) return global.FluxoDigital;
+
     const doc = global.document;
+    if (!doc || !doc.body) {
+      DiagnosticoPro.critico('boot', 'document.body indisponível no momento do boot.', null);
+      return null;
+    }
 
     const motor = new MotorCMOS();
     Stream.abrir(motor.saida);
@@ -1850,6 +1947,25 @@
     };
     setInterval(hud, Math.round(1000 / CONFIG.hudHz));
 
+    /* ── painel de diagnóstico (resumo + eventos recentes) ── */
+    const elDiagResumo = q('[data-fd-diag-resumo]');
+    const elDiagRecentes = q('[data-fd-diag-recentes]');
+    const atualizarDiagnostico = () => {
+      if (elDiagResumo) {
+        const r = DiagnosticoPro.resumo();
+        elDiagResumo.textContent = r.total + ' eventos · ' + r.erros + ' erro(s)/crítico(s)';
+      }
+      if (elDiagRecentes) {
+        const recentes = DiagnosticoPro.eventos.slice(-8).reverse();
+        const linhas = recentes.map(function (e) {
+          return '[' + e.nivel + '] ' + e.horario.slice(11, 19) + ' · ' + e.descricao;
+        }).join('\n');
+        if (elDiagRecentes.textContent !== linhas) elDiagRecentes.textContent = linhas;
+      }
+    };
+    setInterval(atualizarDiagnostico, 1000);
+    atualizarDiagnostico();
+
     const status = (texto) => {
       const el = q('[data-fd-status]');
       if (el) el.textContent = texto;
@@ -1885,6 +2001,12 @@
           f.nome + ' · ' + f.largura + '×' + f.altura +
           (f.tipo === 'video' ? ' · em loop contínuo' : '') +
           ' · sensor ' + motor.sensor.width + '×' + motor.sensor.height;
+        const elTecnica = q('[data-fd-info-tecnica]');
+        if (elTecnica) {
+          const orientacao = f.altura > f.largura ? 'retrato' : (f.largura > f.altura ? 'paisagem' : 'quadrada');
+          elTecnica.textContent = 'formato ' + (arquivo.type || 'desconhecido') + ' · ' + kilo(arquivo.size) +
+            ' · ' + f.largura + '×' + f.altura + ' · ' + orientacao + ' · origem: arquivo local';
+        }
         status('Mídia no ar. Enquadre no joystick e envie ao servidor.');
         aplicarZoom(1);
         js.centro();
@@ -2177,51 +2299,65 @@
       log('Fluxo Digital · injeção reiniciada.');
     });
 
+    /* ── exportação de logs (DiagnosticoPro) ── */
+    const baixarArquivo = (nome, conteudo, mime) => {
+      try {
+        const blob = new Blob([conteudo], { type: mime || 'application/octet-stream' });
+        const url = global.URL.createObjectURL(blob);
+        const a = doc.createElement('a');
+        a.href = url; a.download = nome;
+        doc.body.appendChild(a);
+        a.click();
+        setTimeout(function () { try { doc.body.removeChild(a); } catch (_) {} }, 100);
+      } catch (e) {
+        log('❌ falha ao exportar: ' + e.message);
+      }
+    };
+    q('[data-fd-exportar-json]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.json', DiagnosticoPro.exportar('json'), 'application/json'));
+    q('[data-fd-exportar-txt]').addEventListener('click', () => baixarArquivo('fluxo-digital-diagnostico.txt', DiagnosticoPro.exportar('txt'), 'text/plain'));
+    q('[data-fd-copiar]').addEventListener('click', () => {
+      const texto = DiagnosticoPro.exportar('txt');
+      if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+        global.navigator.clipboard.writeText(texto)
+          .then(function () { status('Relatório copiado.'); })
+          .catch(function () { status('Falha ao copiar.'); });
+      } else {
+        status('Área de transferência indisponível.');
+      }
+    });
+    q('[data-fd-limpar-log]').addEventListener('click', () => {
+      DiagnosticoPro.limpar();
+      const caixa = q('[data-fd-log]');
+      if (caixa) caixa.textContent = '';
+      status('Logs limpos.');
+    });
+
     q('[data-fd-colapsar]').addEventListener('click', (e) => {
       const colapsado = painel.raiz.classList.toggle('colapsado');
       e.target.textContent = colapsado ? '+' : '—';
       hudSuspenso = colapsado;
     });
 
-    /* ── acordeão das seções + modo essencial (persistidos no storage) ── */
-    const FD_CHAVE = 'fluxo-digital.painel.v2';
+    /* ── navegação por abas (persistida no storage) ── */
+    const FD_CHAVE = 'fluxo-digital.painel.v3';
     const lerPrefs = () => { try { return JSON.parse(global.localStorage.getItem(FD_CHAVE) || '{}') || {}; } catch (e) { return {}; } };
     const gravarPrefs = (p) => { try { global.localStorage.setItem(FD_CHAVE, JSON.stringify(p)); } catch (e) {} };
     const prefs = lerPrefs();
 
-    const secoes = painel.raiz.querySelectorAll('.fd-sec[data-fd-sec]');
-    const aplicarPrefs = (p) => {
-      if (p.essencial) painel.raiz.classList.add('essencial');
-      if (Array.isArray(p.fechadas)) {
-        secoes.forEach((sec) => {
-          const nome = sec.getAttribute('data-fd-sec');
-          sec.classList.toggle('fechada', p.fechadas.indexOf(nome) >= 0);
-        });
-      }
+    const abas = painel.raiz.querySelectorAll('.fd-aba[data-fd-aba]');
+    const paineis = painel.raiz.querySelectorAll('.fd-tab[data-fd-tab]');
+    const ativarAba = (nome) => {
+      abas.forEach((a) => a.classList.toggle('ativa', a.getAttribute('data-fd-aba') === nome));
+      paineis.forEach((t) => { if (t.getAttribute('data-fd-tab') === nome) t.removeAttribute('hidden'); else t.setAttribute('hidden', ''); });
     };
-    aplicarPrefs(prefs);
-    secoes.forEach((sec) => {
-      const h = sec.querySelector('h4');
-      if (!h) return;
-      h.addEventListener('click', () => {
-        sec.classList.toggle('fechada');
-        const p = lerPrefs();
-        p.fechadas = [];
-        secoes.forEach((s) => { if (s.classList.contains('fechada')) p.fechadas.push(s.getAttribute('data-fd-sec')); });
-        gravarPrefs(p);
+    abas.forEach((a) => {
+      a.addEventListener('click', () => {
+        const nome = a.getAttribute('data-fd-aba');
+        ativarAba(nome);
+        const p = lerPrefs(); p.aba = nome; gravarPrefs(p);
       });
     });
-
-    const btnEssencial = q('[data-fd-essencial]');
-    const rotuloEssencial = (on) => { if (btnEssencial) btnEssencial.textContent = on ? '▣' : '⌁'; };
-    rotuloEssencial(!!prefs.essencial);
-    if (btnEssencial) {
-      btnEssencial.addEventListener('click', () => {
-        const on = painel.raiz.classList.toggle('essencial');
-        const p = lerPrefs(); p.essencial = on; gravarPrefs(p);
-        rotuloEssencial(on);
-      });
-    }
+    ativarAba(prefs.aba || 'principal');
 
     /* arrastar pelo cabeçalho */
     (function () {
@@ -2301,6 +2437,7 @@
     FD.regras = REGRAS;
     FD.rede = Rede;
     FD.testarRegra = (url, metodo) => Rede.testar(url, metodo);
+    FD.diagnostico = DiagnosticoPro;
     FD.injetor = Injetor;
     FD.joystick = js;
     FD.painel = painel.raiz;
@@ -2346,6 +2483,8 @@
             ') atribuído direto ao srcObject · 0 RTCPeerConnection.');
     aplicarZoom(1);
     hud();
+    FD._iniciado = true;
+    DiagnosticoPro.sucesso('boot', 'painel iniciado com sucesso (v' + FD_VERSION + ').', { userAgent: (global.navigator && global.navigator.userAgent) || null });
     return FD;
   }
 
@@ -2353,6 +2492,7 @@
     const iniciar = function () {
       try { boot(); }
       catch (e) {
+        DiagnosticoPro.critico('boot', 'falha na inicialização do painel', { mensagem: e && e.message, stack: e && e.stack });
         try { if (global.console && console.error) console.error('[Fluxo Digital 🔥] boot falhou:', e); } catch (e2) {}
       }
     };
@@ -2363,11 +2503,32 @@
     }
   }
 
+  /* ── captura global de erros e promessas rejeitadas (DiagnosticoPro) ── */
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('error', function (e) {
+      try {
+        DiagnosticoPro.erro('js', e.message || 'erro de script', {
+          arquivo: e.filename || null, linha: e.lineno, coluna: e.colno,
+          stack: (e.error && e.error.stack) || null
+        });
+      } catch (_) {}
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      try {
+        const r = e.reason;
+        DiagnosticoPro.erro('promessa', (r && r.message) || 'promessa rejeitada sem mensagem', {
+          stack: (r && r.stack) || null
+        });
+      } catch (_) {}
+    });
+  }
+
   /* exports para teste fora do navegador */
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       PADRAO, CONFIG, clamp, lerp, criarRng, gerarCampoRuido, criarTileRuido,
-      OsciladorVivo, MotorCMOS, REGRAS, Rede, Stream, Injetor, criarResposta
+      OsciladorVivo, MotorCMOS, REGRAS, Rede, Stream, Injetor, criarResposta,
+      DiagnosticoPro
     };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
