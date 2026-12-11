@@ -30,7 +30,7 @@ ok(m.PADRAO.fps === 30 && m.CONFIG.fps === 30, 'fps padrão = 30');
 console.log('Integridade da config (sem undefined):');
 const chaves = ['fps', 'largura', 'altura', 'grain', 'tremorMin', 'tremorMax',
   'exposicaoMin', 'exposicaoMax', 'vinheta', 'margemPan',
-  'perfilAutomatico', 'envioAutomatico', 'qualidadeAutomatica'];
+  'perfilAutomatico', 'envioAutomatico', 'envioAtrasoMs', 'qualidadeAutomatica'];
 let semUndefined = true;
 for (let i = 0; i < chaves.length; i++) {
   const k = chaves[i];

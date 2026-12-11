@@ -43,7 +43,7 @@
     zoomMin: 0.6,            // permite afastar (zoom < 1) para a foto caber inteira
     zoomMax: 4,
     modoEncaixe: 'ajustar',  // 'ajustar' = foto inteira sem corte | 'preencher' = cobre o quadro
-    margemPan: 0.22,         // folga mínima de pan nos DOIS eixos — o joystick nunca trava
+    margemPan: 0.08,         // margem de pan pequena (≈4% p/ lado) — não corta a foto em excesso
 
     /* Perfis de câmera de celular (tamanho do quadro de SAÍDA do stream).
        Inspirados em modelos reais para a foto sair nas proporções que o SDK de
@@ -64,6 +64,7 @@
     qualidadeAutomatica: true,       // ajusta a saída p/ proporção de celular ao injetar imagem
     perfilAutomatico: '1080x1920',   // perfil aplicado automaticamente (iPhone Pro Max selfie)
     envioAutomatico: true,           // envia a foto ao fluxo do SDK assim que é selecionada
+    envioAtrasoMs: 700,              // espera o quadro/reconexão estabilizar antes do auto-envio
 
     /* sensor CMOS simulado */
     grain: 25,               // intensidade do ruído digital (±25 níveis)
@@ -101,7 +102,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.1.0';
+  const FD_VERSION = '3.2.0';
 
   /* ═══ 1 · UTILIDADES ═══ */
 
@@ -490,9 +491,9 @@
         ? Math.max(OW / W, OH / H)      // corta para cobrir o quadro
         : Math.min(OW / W, OH / H);     // foto inteira — não começa estourada
       const folga = 1 + CONFIG.overscan;           // respiro p/ o tremor nunca revelar borda
-      // Margem mínima de pan: garante folga nos DOIS eixos (horizontal e vertical),
-      // para o joystick nunca "travar" quando a foto e a saída têm proporções diferentes.
-      const margemPan = 1 + (CONFIG.margemPan || 0.22);
+      // Margem de pan PEQUENA: sobe a escala só o necessário p/ o joystick ter
+      // folga nos dois eixos, sem cortar ~22% da foto a cada enquadramento.
+      const margemPan = 1 + (CONFIG.margemPan || 0.08);
       const escalaBase = this.zoom * Math.max(encaixe * folga, Math.max(OW / W, OH / H) * margemPan);
       const excedenteX = Math.max(0, W * escalaBase - OW);
       const excedenteY = Math.max(0, H * escalaBase - OH);
@@ -1410,7 +1411,7 @@
     raiz.innerHTML = [
       '<div class="fd-head" data-fd-head>',
       '  <span class="fd-dot"></span>',
-      '  <span class="fd-titulo">Fluxo Digital 🔥<small>veriff · uber · liveness contínuo</small></span>',
+      '  <span class="fd-titulo">Fluxo Digital 🔥<small>v' + FD_VERSION + ' · veriff · uber · liveness contínuo</small></span>',
       '  <button class="fd-btn mini" data-fd-essencial title="modo essencial">⌁</button>',
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
@@ -1879,12 +1880,14 @@
           aplicarResolucao(parseInt(par[0], 10), parseInt(par[1], 10));
         }
 
-        // Envio automático: a foto selecionada já entra no fluxo do SDK.
+        // Envio automático: aguarda o quadro/reconexão estabilizar antes de
+        // capturar, para não enviar frame vazio ou meio desenhado.
         if (CONFIG.envioAutomatico) {
-          log('🚀 foto selecionada → enviando ao fluxo automaticamente…');
+          const atraso = CONFIG.envioAtrasoMs || 700;
+          log('🚀 foto selecionada → auto-envio em ' + atraso + 'ms (aguardando o quadro estabilizar)…');
           setTimeout(function () {
             enviar(true).catch(function (er) { log('❌ auto-envio: ' + ((er && er.message) || er)); });
-          }, 180);
+          }, atraso);
         }
       } catch (e) {
         status('Falha ao carregar a mídia: ' + e.message);
@@ -2009,19 +2012,36 @@
              p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.jpg';
     };
 
+    function raizesComSombra(raiz) {
+      const raizes = [raiz];
+      const todos = raiz.querySelectorAll('*');
+      for (let i = 0; i < todos.length; i++) {
+        const sr = todos[i].shadowRoot;
+        if (sr) raizes.push(sr);
+      }
+      return raizes;
+    }
+
     function acionarGatilho() {
-      const botoes = doc.querySelectorAll('button,[role=button],a');
-      for (let i = 0; i < botoes.length; i++) {
-        const b = botoes[i];
-        if (b.closest('[data-fd-own]')) continue;
-        if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
-        if (b.getAttribute('aria-hidden') === 'true') continue;
-        const t = (b.textContent || '').trim().toLowerCase();
-        if (!t || t.length > 28) continue;
-        for (let j = 0; j < CONFIG.gatilhos.length; j++) {
-          if (t.indexOf(CONFIG.gatilhos[j]) >= 0) {
-            const r = b.getBoundingClientRect();
-            if (r.width && r.height) { b.click(); return (b.textContent || '').trim(); }
+      const raizes = raizesComSombra(doc);
+      for (let r = 0; r < raizes.length; r++) {
+        const botoes = raizes[r].querySelectorAll('button,[role=button],a');
+        for (let i = 0; i < botoes.length; i++) {
+          const b = botoes[i];
+          if (b.closest('[data-fd-own]')) continue;
+          if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+          if (b.getAttribute('aria-hidden') === 'true') continue;
+          const t = (b.textContent || '').trim().toLowerCase();
+          if (!t || t.length > 28) continue;
+          for (let j = 0; j < CONFIG.gatilhos.length; j++) {
+            if (t.indexOf(CONFIG.gatilhos[j]) >= 0) {
+              const rct = b.getBoundingClientRect();
+              if (rct.width && rct.height) {
+                if (r > 0) log('🔎 botão do SDK acionado dentro de shadow root.');
+                b.click();
+                return (b.textContent || '').trim();
+              }
+            }
           }
         }
       }
@@ -2036,16 +2056,22 @@
      */
     function escolherInputSDK() {
       let habitavel = null, qualquer = null;
-      const candidatos = doc.querySelectorAll('input[type=file]');
-      for (let i = 0; i < candidatos.length; i++) {
-        const el = candidatos[i];
-        if (el.closest && el.closest('[data-fd-own]')) continue;        /* é o nosso painel */
-        if (el.hasAttribute('webkitdirectory')) continue;               /* aceita pasta, não quadro */
-        const visivel = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-        if (!qualquer) qualquer = el;
-        if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
-        if (visivel) return el;
-        if (!habitavel) habitavel = el;
+      const raizes = raizesComSombra(doc);
+      for (let r = 0; r < raizes.length; r++) {
+        const candidatos = raizes[r].querySelectorAll('input[type=file]');
+        for (let i = 0; i < candidatos.length; i++) {
+          const el = candidatos[i];
+          if (el.closest && el.closest('[data-fd-own]')) continue;        /* é o nosso painel */
+          if (el.hasAttribute('webkitdirectory')) continue;               /* aceita pasta, não quadro */
+          const visivel = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+          if (!qualquer) qualquer = el;
+          if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+          if (visivel) {
+            if (r > 0) log('🔎 input do SDK encontrado dentro de shadow root.');
+            return el;
+          }
+          if (!habitavel) habitavel = el;
+        }
       }
       return habitavel || qualquer;
     }
