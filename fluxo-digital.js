@@ -102,7 +102,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '4.0.0';
+  const FD_VERSION = '3.5.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -778,36 +778,7 @@
       } catch (e) { this.stream = null; }
       if (!this.stream) { this.trilha = null; return null; }      /* captureStream ausente: pipeline segue */
       this.trilha = this.stream.getVideoTracks()[0] || null;
-      if (this.trilha) this.aparar(this.trilha);
       return this.stream;
-    },
-
-    /** Faz a trilha parecer câmera de celular: label, settings, capabilities. */
-    aparar(trilha) {
-      const colocar = function (nome, valor) {
-        try {
-          Object.defineProperty(trilha, nome, { value: valor, configurable: true, writable: true });
-        } catch (e) { /*引擎 velho: segue sem o disfarce */ }
-      };
-      colocar('label', 'Câmera frontal');
-      colocar('getSettings', function () {
-        return {
-          width: CONFIG.largura, height: CONFIG.altura, frameRate: CONFIG.fps,
-          aspectRatio: CONFIG.largura / CONFIG.altura, deviceId: 'front-camera-0',
-          groupId: 'camera-group-0', facingMode: 'user',
-          sampleRate: 0, channelCount: 0, echoCancellation: false
-        };
-      });
-      colocar('getCapabilities', function () {
-        return {
-          width: { min: 160, max: 1920 }, height: { min: 120, max: 1920 },
-          frameRate: { min: 5, max: 60 }, facingMode: ['user'],
-          aspectRatio: { min: 0.5, max: 2 }
-        };
-      });
-      colocar('getConstraints', function () {
-        return { width: CONFIG.largura, height: CONFIG.altura, frameRate: CONFIG.fps };
-      });
     },
 
     reconectar() {
@@ -884,10 +855,6 @@
         },
         media: dadosMidia(ctx) || {
           bytes: 148320, mime: 'image/jpeg', width: CONFIG.largura, height: CONFIG.altura
-        },
-        camera: {
-          frameRate: CONFIG.fps, resolution: CONFIG.largura + 'x' + CONFIG.altura,
-          facingMode: 'user', deviceLabel: 'Câmera frontal'
         },
         timings: { rtt: 90 + ((Math.random() * 120) | 0), encode: 12 + ((Math.random() * 20) | 0) }
       })
@@ -1339,42 +1306,8 @@
       };
     }
 
-    /* getUserMedia/getDisplayMedia devolvem o NOSSO stream */
-    const md = global.navigator && global.navigator.mediaDevices;
-    if (md) {
-      const gm = md.getUserMedia ? md.getUserMedia.bind(md) : null;
-      md.getUserMedia = function (constraints) {
-        const querVideo = !constraints || !constraints.video || constraints.video !== false;
-        if (querVideo && Stream.stream) {
-          Rede.registrar('media', 'gUM', 'getUserMedia', { nome: 'stream local' });
-          log('📷 getUserMedia interceptado → devolvendo o stream do Fluxo Digital.');
-          return Promise.resolve(Stream.stream);   /* MESMO stream: nunca um clone órfão por chamada */
-        }
-        return gm ? gm(constraints) : Promise.reject(new Error('sem câmera'));
-      };
-      if (md.getDisplayMedia) {
-        const gdm = md.getDisplayMedia.bind(md);
-        md.getDisplayMedia = function (c) {
-          return Stream.stream ? Promise.resolve(Stream.stream) : gdm(c);
-        };
-      }
-      if (md.enumerateDevices) {
-        const ed = md.enumerateDevices.bind(md);
-        md.enumerateDevices = function () {
-          return Promise.resolve(ed()).then(function (lista) {
-            if (!Stream.trilha) return lista;
-            const copia = Array.prototype.slice.call(lista || []);
-            if (!copia.some(function (d) { return d.kind === 'videoinput'; })) {
-              copia.unshift({
-                deviceId: 'front-camera-0', kind: 'videoinput', groupId: 'camera-group-0',
-                label: 'Câmera frontal'
-              });
-            }
-            return copia;
-          });
-        };
-      }
-    }
+    /* câmera nativa real: NÃO interceptamos getUserMedia. O acesso à câmera
+       física do dispositivo é feito na aba "Câmera" (getUserMedia verdadeiro). */
 
     /* object URLs que o SDK revoga não podem morrer */
     if (global.URL && global.URL.revokeObjectURL) {
@@ -1428,6 +1361,14 @@
     '.fd-aba.ativa{color:#7fd7ff;background:rgba(0,150,255,.12);border-color:rgba(0,170,255,.25);',
     'box-shadow:inset 0 -2px 0 #22d3ee}',
     '.fd-tab{display:block}.fd-tab[hidden]{display:none}',
+    '.fd-preview-wrap{position:relative;width:100%;border-radius:10px;overflow:hidden;',
+    'border:1px solid rgba(255,255,255,.12);background:#0d1219}',
+    '.fd-preview-wrap .fd-preview{width:100%;height:auto;display:block;border:none;border-radius:0}',
+    '.fd-guia-facial{position:absolute;left:50%;top:46%;width:56%;aspect-ratio:3/4;',
+    'transform:translate(-50%,-50%);border:2px solid rgba(34,211,238,.65);border-radius:50%/46%;',
+    'box-shadow:0 0 0 9999px rgba(0,0,0,.28),inset 0 0 14px rgba(34,211,238,.12);pointer-events:none}',
+    '.fd-guia-facial::after{content:\"\";position:absolute;left:50%;top:50%;width:3px;height:3px;',
+    'border-radius:50%;background:#22d3ee;transform:translate(-50%,-50%);opacity:.7}',
     '.fd-corpo{padding:11px 12px;max-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain}',
     '.fd-root.colapsado .fd-corpo{display:none}',
     '.fd-sec{margin:0 0 13px}',
@@ -1508,18 +1449,17 @@
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
       '<div class="fd-faixa">',
-      '  <button class="fd-btn" data-fd-zoom-in title="Zoom +">+</button>',
-      '  <button class="fd-btn" data-fd-zoom-out title="Zoom −">−</button>',
+      '  <button class="fd-btn" data-fd-zoom-out title="Zoom menos">−</button>',
+      '  <button class="fd-btn" data-fd-zoom-in title="Zoom mais">+</button>',
+      '  <button class="fd-btn" data-fd-aparar title="Aparar / preencher">⤢</button>',
       '  <button class="fd-btn" data-fd-girar title="Girar 90°">⟲</button>',
       '  <button class="fd-btn" data-fd-centralizar title="Centralizar">⌖</button>',
-      '  <button class="fd-btn primario" data-fd-enviar>Enviar</button>',
-      '  <button class="fd-btn" data-fd-recapturar>Recapturar</button>',
-      '  <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
-      '  <button class="fd-btn" data-fd-reiniciar>Reiniciar</button>',
+      '  <button class="fd-btn" data-fd-restaurar title="Restaurar configuração">↺</button>',
       '</div>',
       '<div class="fd-abas">',
       '  <button class="fd-aba ativa" data-fd-aba="principal">Principal</button>',
       '  <button class="fd-aba" data-fd-aba="midia">Mídia</button>',
+      '  <button class="fd-aba" data-fd-aba="camera">Câmera</button>',
       '  <button class="fd-aba" data-fd-aba="diagnostico">Diagnóstico</button>',
       '  <button class="fd-aba" data-fd-aba="logs">Logs</button>',
       '  <button class="fd-aba" data-fd-aba="config">Config</button>',
@@ -1528,10 +1468,20 @@
 
       ' <div class="fd-tab" data-fd-tab="principal">',
       '   <div class="fd-info" data-fd-status style="margin:0 0 8px">Fluxo Digital 🔥 pronto.</div>',
+      '   <div class="fd-linha" style="margin:0 0 8px;flex-wrap:wrap">',
+      '     <button class="fd-btn primario" data-fd-enviar>Enviar</button>',
+      '     <button class="fd-btn" data-fd-recapturar>Recapturar</button>',
+      '     <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
+      '     <button class="fd-btn" data-fd-reiniciar>Reiniciar</button>',
+      '   </div>',
       '   <div class="fd-info" data-fd-info>nenhuma mídia escolhida</div>',
-      '   <div class="fd-linha" style="margin-top:8px">',
+      '   <div class="fd-preview-wrap">',
       '     <video class="fd-preview" data-fd-preview autoplay muted playsinline></video>',
-      '     <span style="flex:1;font-size:10.5px;opacity:.72">o pré-visualizador mostra o mesmo fluxo que vai para o alvo.</span>',
+      '     <div class="fd-guia-facial" data-fd-guia-facial hidden></div>',
+      '   </div>',
+      '   <div class="fd-linha" style="margin-top:6px">',
+      '     <label class="fd-switch"><input type="checkbox" data-fd-guia> guia facial</label>',
+      '     <output data-fd-guia-status style="flex:1;text-align:right;font-size:10.5px;opacity:.8">—</output>',
       '   </div>',
       '   <div class="fd-grade" data-fd-grade style="margin-top:8px"></div>',
       '   <span class="fd-alvo" data-fd-alvo style="margin-top:8px">procurando vídeo do SDK…</span>',
@@ -1550,6 +1500,20 @@
       '     <output data-fd-zoom-out>1,00×</output></div>',
       '   <div class="fd-linha"><label>Posição</label><output data-fd-pan>0,00 · 0,00</output></div>',
       '   <div class="fd-info">← ↑ → ↓ mover · +/− zoom · 0 centraliza · Ctrl/⌘+Enter envia</div>',
+      ' </div>',
+
+      ' <div class="fd-tab" data-fd-tab="camera" hidden>',
+      '   <div class="fd-linha">',
+      '     <button class="fd-btn primario" data-fd-camera-iniciar>Ativar câmera</button>',
+      '     <button class="fd-btn" data-fd-camera-parar>Encerrar</button>',
+      '   </div>',
+      '   <div class="fd-linha">',
+      '     <label>Dispositivo</label><select class="fd-selecao" data-fd-camera-dispositivo></select>',
+      '   </div>',
+      '   <div class="fd-preview-wrap">',
+      '     <video class="fd-preview" data-fd-camera-video autoplay muted playsinline></video>',
+      '   </div>',
+      '   <div class="fd-info" data-fd-camera-info>câmera inativa</div>',
       ' </div>',
 
       ' <div class="fd-tab" data-fd-tab="diagnostico" hidden>',
@@ -2077,6 +2041,110 @@
       motor.rotacao = ((motor.rotacao || 0) + 90) % 360;
       log('🔄 foto girada para ' + motor.rotacao + '°.');
     });
+
+    /* ── aparar (encaixar vs preencher) e restaurar ── */
+    q('[data-fd-aparar]').addEventListener('click', () => {
+      CONFIG.modoEncaixe = (CONFIG.modoEncaixe === 'preencher') ? 'ajustar' : 'preencher';
+      log('🖼 enquadramento: ' + (CONFIG.modoEncaixe === 'preencher' ? 'preencher (aparar)' : 'ajustar (inteiro)') + '.');
+    });
+    q('[data-fd-restaurar]').addEventListener('click', () => {
+      CONFIG.grain = PADRAO.grain;
+      CONFIG.tremorMax = PADRAO.tremorMax;
+      CONFIG.tremorMin = PADRAO.tremorMin;
+      CONFIG.exposicaoMax = PADRAO.exposicaoMax;
+      CONFIG.exposicaoMin = PADRAO.exposicaoMin;
+      CONFIG.vinheta = PADRAO.vinheta;
+      CONFIG.modoEncaixe = PADRAO.modoEncaixe;
+      motor.zoom = 1; motor.panX = 0; motor.panY = 0; motor.rotacao = 0;
+      motor.oscilador.minAmplitude = CONFIG.tremorMin;
+      motor.oscilador.maxAmplitude = CONFIG.tremorMax;
+      motor.montarTiles();
+      const gs = q('[data-fd-grain]'); if (gs) gs.value = String(CONFIG.grain);
+      const go = q('[data-fd-grain-out]'); if (go) go.textContent = String(CONFIG.grain);
+      const ts = q('[data-fd-tremor]'); if (ts) ts.value = String(CONFIG.tremorMax);
+      const to = q('[data-fd-tremor-out]'); if (to) to.textContent = CONFIG.tremorMax + 'px';
+      const vt = q('[data-fd-vinheta]'); if (vt) vt.checked = !!CONFIG.vinheta;
+      js.centro();
+      aplicarZoom(1);
+      log('↺ configuração restaurada.');
+    });
+
+    /* ── guia facial (composição visual) + FaceDetector quando disponível ── */
+    const elGuia = q('[data-fd-guia-facial]');
+    const elGuiaStatus = q('[data-fd-guia-status]');
+    const chkGuia = q('[data-fd-guia]');
+    let guiaAtivo = false;
+    let detetorFaces = null;
+    try { if (global.FaceDetector) detetorFaces = new global.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); } catch (e) { detetorFaces = null; }
+    const aplicarGuia = () => { if (elGuia) elGuia.hidden = !guiaAtivo; };
+    if (chkGuia) chkGuia.addEventListener('change', () => { guiaAtivo = chkGuia.checked; aplicarGuia(); if (!guiaAtivo && elGuiaStatus) elGuiaStatus.textContent = '—'; });
+    aplicarGuia();
+    const monitorarGuia = async () => {
+      if (!guiaAtivo || !detetorFaces || !elGuiaStatus) return;
+      const v = q('[data-fd-preview]');
+      if (!v || !v.videoWidth) return;
+      try {
+        const faces = await detetorFaces.detect(v);
+        if (!faces || !faces.length) { elGuiaStatus.textContent = 'nenhum rosto detectado'; return; }
+        const f = faces[0].boundingBox;
+        const cx = (f.x + f.width / 2) / v.videoWidth;
+        const cy = (f.y + f.height / 2) / v.videoHeight;
+        const fracao = f.width / v.videoWidth;
+        let dica = 'centralizado';
+        if (cx < 0.4 || cx > 0.6 || cy < 0.35 || cy > 0.55) dica = 'mover para o centro';
+        if (fracao < 0.22) dica = 'aproximar o rosto';
+        else if (fracao > 0.62) dica = 'afastar o rosto';
+        elGuiaStatus.textContent = dica;
+      } catch (e) { /* mantém o guia estático */ }
+    };
+    setInterval(monitorarGuia, 500);
+
+    /* ── câmera nativa (getUserMedia real, sem simulação) ── */
+    let streamCamera = null;
+    const camVideo = q('[data-fd-camera-video]');
+    const camInfo = q('[data-fd-camera-info]');
+    const camSel = q('[data-fd-camera-dispositivo]');
+    const encerrarCamera = () => {
+      if (streamCamera) { try { streamCamera.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} streamCamera = null; }
+      if (camVideo) { try { camVideo.srcObject = null; } catch (e) {} }
+      if (camInfo) camInfo.textContent = 'câmera inativa';
+      log('📷 câmera encerrada.');
+    };
+    const listarCameras = async () => {
+      const md = global.navigator && global.navigator.mediaDevices;
+      if (!md || !md.enumerateDevices || !camSel) return;
+      try {
+        const lista = await md.enumerateDevices();
+        const cams = lista.filter(function (d) { return d.kind === 'videoinput'; });
+        camSel.innerHTML = '';
+        cams.forEach(function (d, i) {
+          const op = doc.createElement('option');
+          op.value = d.deviceId;
+          op.textContent = d.label || ('Câmera ' + (i + 1));
+          camSel.appendChild(op);
+        });
+      } catch (e) { DiagnosticoPro.aviso('camera', 'falha ao listar câmeras', { mensagem: e.message }); }
+    };
+    q('[data-fd-camera-iniciar]').addEventListener('click', async () => {
+      const md = global.navigator && global.navigator.mediaDevices;
+      if (!md || !md.getUserMedia) { status('Câmera indisponível neste navegador.'); return; }
+      encerrarCamera();
+      const deviceId = camSel ? camSel.value : undefined;
+      const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : true, audio: false };
+      try {
+        streamCamera = await md.getUserMedia(constraints);
+        if (camVideo) { camVideo.srcObject = streamCamera; await camVideo.play().catch(function () {}); }
+        const trilha = streamCamera.getVideoTracks()[0];
+        const s = (trilha && trilha.getSettings) ? trilha.getSettings() : {};
+        if (camInfo) camInfo.textContent = 'câmera ativa · ' + (s.width || '?') + '×' + (s.height || '?') + (trilha && trilha.label ? ' · ' + trilha.label : '');
+        log('📷 câmera nativa ativada (' + ((trilha && trilha.label) || 'câmera') + ').');
+      } catch (e) {
+        DiagnosticoPro.erro('camera', 'falha ao ativar a câmera', { mensagem: e.message });
+        status('Falha ao ativar a câmera: ' + e.message);
+      }
+    });
+    q('[data-fd-camera-parar]').addEventListener('click', encerrarCamera);
+    listarCameras();
 
     const grainSlider = q('[data-fd-grain]');
     const grainOut = q('[data-fd-grain-out]');
