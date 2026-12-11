@@ -18,12 +18,50 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { URL } = require('url');
 
 const PORTA = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const RAIZ = __dirname;
 const ARQUIVO_PRINCIPAL = 'fluxo-digital.js';
+
+/* Token de sessão do controle remoto: gerado a cada start, nunca hardcoded. */
+const REMOTO_TOKEN = crypto.randomBytes(18).toString('hex');
+
+/* Estado compartilhado entre o painel do PC (gerenciador) e a aba do celular. */
+const remoto = {
+  estado: null,
+  comandos: [],
+  proxId: 1
+};
+
+function lerCorpo(req, limite, cb) {
+  const pedacos = [];
+  let total = 0;
+  req.on('data', (c) => {
+    total += c.length;
+    if (total > limite) { req.destroy(); return cb(new Error('corpo grande demais')); }
+    pedacos.push(c);
+  });
+  req.on('end', () => cb(null, Buffer.concat(pedacos)));
+  req.on('error', cb);
+}
+
+function respJSON(res, status, obj) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*'
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function tokenOK(url) {
+  try {
+    const u = new URL(url, 'http://localhost');
+    return u.searchParams.get('token') === REMOTO_TOKEN;
+  } catch (e) { return false; }
+}
 
 function agora() {
   const d = new Date();
@@ -94,6 +132,55 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ ok: true, status: 'ok', data: { accepted: true } }));
   }
 
+  /* ── gerenciador remoto (painel web do PC) ── */
+  if (caminho === '/' || caminho === '/gerenciador' || caminho === '/gerenciador.html') {
+    const arquivoGer = path.normalize(path.join(RAIZ, 'gerenciador.html'));
+    return fs.readFile(arquivoGer, (erro, dados) => {
+      if (erro) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('404 · gerenciador.html não encontrado'); }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(dados);
+    });
+  }
+
+  /* ── estado do celular (POST envia, GET lê) ── */
+  if (caminho === '/fluxo-digital/remoto/estado') {
+    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' });
+    if (req.method === 'POST') {
+      return lerCorpo(req, 2 * 1024 * 1024, (erro, buf) => {
+        if (erro) return respJSON(res, 413, { ok: false, erro: 'estado grande demais' });
+        try { remoto.estado = JSON.parse(buf.toString('utf8')); }
+        catch (e) { return respJSON(res, 400, { ok: false, erro: 'json inválido' }); }
+        respJSON(res, 200, { ok: true });
+      });
+    }
+    return respJSON(res, 200, { ok: true, estado: remoto.estado });
+  }
+
+  /* ── fila de comandos (o celular consome) ── */
+  if (caminho === '/fluxo-digital/remoto/comandos') {
+    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' });
+    const desde = Number(new URL(req.url, 'http://localhost').searchParams.get('desde')) || 0;
+    const pendentes = remoto.comandos.filter((c) => c.id > desde);
+    return respJSON(res, 200, { ok: true, comandos: pendentes, ultimoId: remoto.proxId - 1 });
+  }
+
+  /* ── o PC enfileira um comando ── */
+  if (caminho === '/fluxo-digital/remoto/comando') {
+    if (!tokenOK(req.url)) return respJSON(res, 401, { ok: false, erro: 'token inválido' });
+    return lerCorpo(req, 64 * 1024, (erro, buf) => {
+      if (erro) return respJSON(res, 413, { ok: false, erro: 'comando grande demais' });
+      let cmd;
+      try { cmd = JSON.parse(buf.toString('utf8')); }
+      catch (e) { return respJSON(res, 400, { ok: false, erro: 'json inválido' }); }
+      cmd.id = remoto.proxId++;
+      cmd.em = Date.now();
+      remoto.comandos.push(cmd);
+      if (remoto.comandos.length > 200) remoto.comandos.shift();
+      console.log('[' + agora() + '] 🎮 comando remoto: ' + (cmd.acao || '?'));
+      respJSON(res, 200, { ok: true, id: cmd.id });
+    });
+  }
+
   /* estático — nunca sai da raiz */
   const alvo = caminho === '/' ? '/index.html' : caminho;
   const arquivo = path.normalize(path.join(RAIZ, alvo));
@@ -111,12 +198,21 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORTA, HOST, () => {
   console.log('══════════════════════════════════════════════════════');
-  console.log('  Fluxo Digital 🔥 · servidor local no ar');
+  const local = 'http://localhost:' + PORTA;
+  console.log('  Fluxo Digital 🔥 · servidor local + gerenciador remoto');
   console.log('══════════════════════════════════════════════════════');
-  console.log('  local     : http://localhost:' + PORTA + '/');
-  console.log('  script    : http://localhost:' + PORTA + '/' + ARQUIVO_PRINCIPAL);
-  console.log('  upload    : http://localhost:' + PORTA + '/fluxo-digital/upload (POST)');
-  console.log('  bookmarklet (teste local):');
-  console.log("  javascript:(function(){var s=document.createElement('script');s.src='http://localhost:" + PORTA + '/' + ARQUIVO_PRINCIPAL + "';document.head.appendChild(s);})();");
+  console.log('  gerenciador (PC) : ' + local + '/gerenciador?token=' + REMOTO_TOKEN);
+  console.log('  script           : ' + local + '/' + ARQUIVO_PRINCIPAL);
+  console.log('  upload           : ' + local + '/fluxo-digital/upload (POST)');
+  console.log('  token remoto     : ' + REMOTO_TOKEN);
+  console.log('  Para testar no celular (via tunel HTTPS):');
+  console.log('  1. Exponha a porta ' + PORTA + ' com um tunel, ex.:');
+  console.log('       ngrok http ' + PORTA);
+  console.log('       cloudflared tunnel --url http://localhost:' + PORTA);
+  console.log('       ssh -R 80:localhost:' + PORTA + ' nokey@localhost.run');
+  console.log('  2. Abra no PC: https://<SEU_TUNEL>/gerenciador?token=' + REMOTO_TOKEN);
+  console.log('  3. Copie o bookmarklet exibido no gerenciador e instale no celular.');
+  console.log('  4. Abra a pagina da Veriff/Uber no celular e clique no favorito.');
+  console.log('  (dica) o bookmarklet do celular é gerado na página do gerenciador.');
   console.log('══════════════════════════════════════════════════════');
 });

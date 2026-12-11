@@ -158,3 +158,36 @@ FluxoDigital.testarRegra(url, metodo) // atalho para o mesmo teste
 > `FluxoDigital.testarRegra('https://api.../upload', 'POST')` para ver, sem
 > efeitos colaterais, qual regra (`upload-imagem`, `liveness-det`, etc.) casaria
 > com aquela URL — útil para descobrir rápido se um endpoint mudou.
+
+---
+
+## 5) Controle remoto (painel no PC + túnel)
+
+Rode o servidor local, que também serve o **gerenciador remoto**:
+
+```bash
+node servidor.js
+# → imprime o gerenciador (PC), o token da sessão e as instruções
+```
+
+Depois exponha a porta com um túnel HTTPS (qualquer um serve):
+
+```bash
+ngrok http 8080
+# ou
+cloudflared tunnel --url http://localhost:8080
+# ou
+ssh -R 80:localhost:8080 nokey@localhost.run
+```
+
+1. Abra no PC: `https://<SEU_TUNEL>/gerenciador?token=<TOKEN_IMPRESSO>`.
+2. Na página do gerenciador, copie o **bookmarklet do celular**.
+3. Instale esse bookmarklet no navegador do celular e clique na página da Veriff/Uber.
+4. A aba do celular passa a enviar estado/logs e receber comandos (zoom, posição,
+   rotação, perfil de câmera, enviar, mostrar/ocultar painel). Ao injetar a mídia,
+   o painel do celular se esconde automaticamente (botão ☰ reexibe).
+
+> O token de sessão é **gerado a cada start** (`node servidor.js`) — nada de token
+> hardcoded no código-fonte. O modo remoto só ativa quando a página do celular é
+> carregada pelo bookmarklet gerado no gerenciador (que injeta `FD_REMOTO_URL` e
+> `FD_REMOTO_TOKEN`).

