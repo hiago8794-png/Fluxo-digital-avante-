@@ -1,4 +1,4 @@
-# Fluxo Digital
+# Fluxo Digital 🔥
 
 Injetor de mídia viva para **Uber / Veriff** (ciclo 2026), otimizado para **Vivaldi (Chromium)** via bookmarklet.
 
@@ -21,6 +21,46 @@ vinheta e auto-resgate de liveness). Toda a interceptação de rede é client-si
 | `gerar-bookmarklet.js` | Gera o bookmarklet apontando para o GitHub |
 | `teste-local.js` | Teste local em Node (valida carregamento e física interna) |
 | `bookmarklet.txt` / `.html` | Artefatos gerados pelo `gerar-bookmarklet.js` |
+
+---
+
+## Resolução / perfis de câmera (estilo celular)
+
+O painel tem um seletor **Saída** com perfis inspirados em câmeras reais:
+
+| Perfil | Resolução |
+|---|---|
+| HD padrão (paisagem) | 1280×720 |
+| 4:3 (paisagem) | 1280×960 |
+| Baixa (paisagem) | 640×480 |
+| Full HD (paisagem) | 1920×1080 |
+| **iPhone Pro Max (selfie)** | 1080×1920 |
+| **Moto G (selfie)** | 720×1280 |
+
+São apenas o **formato do quadro** do stream (as proporções que o SDK de
+selfie/liveness espera). Não resolvem, por si sós, travamento de rede ou de
+fluxo. A lista fica em `PADRAO.perfisCamera` no `fluxo-digital.js`.
+
+---
+
+## Logs passo a passo
+
+O script registra cada etapa (foto selecionada → no fluxo → quadro validado →
+envio → resposta). Você acompanha em **3 lugares**:
+
+1. **Console do navegador** (F12 → aba *Console*): todas as linhas saem com o
+   prefixo `[Fluxo Digital 🔥]`, com marcadores como `📷 [1/5] foto selecionada`,
+   `🖼 [2/5] foto no fluxo`, `🔍 [3/5] quadro validado`, `📤 [4/5]`,
+   `✅/❌ [5/5]`, e `⏳ aguardando o SDK…` quando travar.
+2. **Painel do Fluxo Digital** → seção *log*: o mesmo histórico, com horário.
+3. **Terminal (`node servidor.js`)**: o servidor imprime cada requisição que
+   recebe (`[hh:mm:ss] 🔥 GET /fluxo-digital.js`) e cada upload
+   (`🔥 upload recebido · N bytes`). Útil para confirmar que o servidor local
+   está sendo alcançado (modo `passagem` ou envio direto).
+
+> Se travar: procure o último `[n/5]` no console. Parou no `⏳ aguardando o SDK
+> criar um <video>`? O SDK ainda não montou o player de captura. Parou no
+> `📤`/`❌`? O problema é o envio/rede.
 
 ---
 

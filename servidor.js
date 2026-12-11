@@ -25,6 +25,12 @@ const HOST = process.env.HOST || '0.0.0.0';
 const RAIZ = __dirname;
 const ARQUIVO_PRINCIPAL = 'fluxo-digital.js';
 
+function agora() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
 const MIMES = {
   '.js':   'application/javascript; charset=utf-8',
   '.mjs':  'application/javascript; charset=utf-8',
@@ -56,6 +62,7 @@ function responderUpload(req, res) {
       'x-fluxo-digital': '1',
       'access-control-allow-origin': '*'
     });
+    console.log('[' + agora() + '] 🔥 upload recebido · ' + total + ' bytes · respondido {ok:true}');
     res.end(JSON.stringify({
       ok: true,
       status: 'ok',
@@ -77,6 +84,8 @@ const server = http.createServer((req, res) => {
   } catch (e) {
     res.writeHead(400); return res.end('400');
   }
+
+  console.log('[' + agora() + '] 🔥 ' + req.method + ' ' + caminho);
 
   /* endpoint de envio (POST e GET respondem OK) */
   if (caminho === '/fluxo-digital/upload' || caminho === '/upload') {
@@ -102,7 +111,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORTA, HOST, () => {
   console.log('══════════════════════════════════════════════════════');
-  console.log('  Fluxo Digital · servidor local no ar');
+  console.log('  Fluxo Digital 🔥 · servidor local no ar');
   console.log('══════════════════════════════════════════════════════');
   console.log('  local     : http://localhost:' + PORTA + '/');
   console.log('  script    : http://localhost:' + PORTA + '/' + ARQUIVO_PRINCIPAL);

