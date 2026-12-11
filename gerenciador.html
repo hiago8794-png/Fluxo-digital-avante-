@@ -60,6 +60,12 @@
         <option value="720x1280">720×1280 · Moto G (selfie)</option>
       </select>
     </div>
+    <div class="row"><label>Modo</label>
+      <select id="modo">
+        <option value="observacao" selected>Observação (registra)</option>
+        <option value="ativo">Ativo (injeção + máscara)</option>
+      </select>
+    </div>
     <div class="row">
       <button class="acc" id="enviar">▶ Enviar (celular)</button>
       <button id="mostrar">Mostrar painel</button>
@@ -136,8 +142,13 @@
   }
   function fmtRede(r) {
     var linha = hhmmss(r.em) + '  ' + r.metodo + ' ' + rota(r);
-    var st = (r.status == null || r.status === 0) ? '—' : String(r.status);
+    var st;
+    if (r.estado === 'pendente') st = '… pendente';
+    else st = (r.status == null || r.status === 0) ? '—' : String(r.status);
     linha += ' → ' + st;
+    if (r.estado === 'concluida') linha += ' ✔';
+    else if (r.estado === 'falhou') linha += ' ✖';
+    if (r.duracaoMs != null) linha += ' · ' + r.duracaoMs + 'ms';
     if (r.regra) linha += ' · ' + r.regra;
     if (r.payload && r.payload !== '—') linha += ' · ' + r.payload;
     if (r.resp) linha += ' · resp: ' + String(r.resp).slice(0, 120);
@@ -148,7 +159,7 @@
     function flush() { if (prevKey != null) linhas.push(prevLine + (n > 1 ? '  ×' + n : '')); }
     for (var i = 0; i < lista.length; i++) {
       var r = lista[i];
-      var key = r.metodo + '|' + rota(r) + '|' + (r.status || 0) + '|' + r.regra;
+      var key = r.metodo + '|' + rota(r) + '|' + (r.status || 0) + '|' + (r.estado || '') + '|' + r.regra;
       var line = fmtRede(r);
       if (key === prevKey) { n++; prevLine = line; }
       else { flush(); prevKey = key; prevLine = line; n = 1; }
@@ -169,6 +180,7 @@
     var m = e.metrics || {};
     var pan = m.pan || [0, 0];
     var L = [];
+    L.push('MODO: ' + (e.modo === 'ativo' ? 'ativo (injeção + máscara)' : 'observação (só registra)'));
     L.push('ETAPA: ' + (e.etapa || '—') + (e.detalhe ? ' · ' + e.detalhe : ''));
     L.push('MÍDIA: ' + (e.midia ? e.midia.nome + ' · ' + e.midia.tipo + ' · ' + e.midia.largura + '×' + e.midia.altura : 'nenhuma'));
     L.push('PARÂMETROS: zoom ' + fmt(m.zoom || 1) + '× · X ' + fmt(pan[0]) + ' · Y ' + fmt(pan[1]) + ' · rotação ' + (m.rotacao || 0) + '°');
@@ -176,6 +188,7 @@
     L.push('REDE: ' + (e.redeResumo ? e.redeResumo.interceptados + ' inter · ' + e.redeResumo.passagens + ' pass · ' + e.redeResumo.telemetrias + ' telem' : '—'));
     if (e.alvoSDK) L.push('ALVO SDK: ' + e.alvoSDK);
     if (e.etapaHaMs != null) L.push('NESTA ETAPA HÁ: ' + Math.round(e.etapaHaMs / 1000) + 's');
+    if (e.pendentes && e.pendentes.length) L.push('AGUARDANDO: ' + e.pendentes.join(' · '));
     if (e.sdkCarregando) L.push('⚠ SDK carregando…');
     if (e.painelOculto) L.push('painel do celular oculto');
     return L.join('\n');
@@ -210,6 +223,7 @@
   });
   $('rot').addEventListener('change', function () { cmd('rotacao', { valor: Number(this.value) }); });
   $('perfil').addEventListener('change', function () { cmd('perfil', { valor: this.value }); });
+  $('modo').addEventListener('change', function () { cmd('modo', { valor: this.value }); });
   $('enviar').addEventListener('click', function () { cmd('enviar'); });
   $('mostrar').addEventListener('click', function () { cmd('mostrarPainel'); });
   $('ocultar').addEventListener('click', function () { cmd('ocultarPainel'); });
@@ -260,6 +274,8 @@
     var fresco = Date.now() - (e.ts || 0) < 5000;
     $('dot').className = 'dot' + (fresco ? ' on' : '');
     $('status').textContent = 'conectado · ' + hhmmss(e.ts || Date.now()) + ' · v' + (e.versao || '?');
+    var selModo = $('modo');
+    if (selModo && e.modo && selModo.value !== e.modo) selModo.value = e.modo;
     var prevImg = $('prevImg'), prevVazio = $('prevVazio');
     if (e.thumbnail) {
       if (prevImg.getAttribute('src') !== e.thumbnail) prevImg.setAttribute('src', e.thumbnail);

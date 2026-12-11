@@ -91,6 +91,7 @@
     watchdogMs: 1200,
     protecaoMs: 250,         // vigia do stream: re-verifica o <video> do SDK sem repor em loop
     redeModo: 'seletivo',    // 'seletivo' | 'tudo' | 'passagem'
+    modoObservacao: true,    // padrão: observa e registra sem mascarar rede nem substituir a câmera
     vinheta: 0.14,
     endpointEnvio: '/fluxo-digital/upload',
     remotoOcultarPainel: true,   // no modo remoto, esconde o painel do celular após injetar a mídia
@@ -105,7 +106,7 @@
      pública (FluxoDigital.version) leem todos daqui. Antes eram três strings
      soltas ('3.0.0', '3.14.2', '2.0.0') e o SDK do Veriff compara exatamente
      essa string para decidir se a sessão avança. */
-  const FD_VERSION = '3.11.1';
+  const FD_VERSION = '3.11.2';
 
   /* Filtro sutil de "câmera de celular" — aparência natural no quadro enviado. */
   const FILTRO_NATURAL = 'contrast(1.03) saturate(1.04)';
@@ -827,6 +828,9 @@
     detalhe: '',
     marcado: Date.now(),
     marcar(etapa, detalhe) {
+      if (etapa !== this.etapa || (detalhe || '') !== this.detalhe) {
+        DiagnosticoPro.info('fluxo', 'etapa: "' + etapa + '"' + (detalhe ? ' — ' + detalhe : ''), { etapa: etapa, detalhe: detalhe || '' });
+      }
       this.etapa = etapa;
       this.detalhe = detalhe || '';
       this.marcado = Date.now();
@@ -1019,6 +1023,8 @@
         tipo: tipo, metodo: metodo, url: u, rota: rotaDe(u),
         regra: regra ? regra.nome : 'genérica', em: Date.now(), horario: new Date().toISOString(), silencioso: silencioso,
         status: meta.status != null ? meta.status : 200,
+        estado: meta.estado || 'concluida',
+        duracaoMs: meta.duracaoMs || 0,
         payload: meta.payload || 'json',
         resp: meta.resp || null,
         etapa: FluxoEstado.etapa
@@ -1027,36 +1033,47 @@
       if (this.onchange) this.onchange();
     },
 
-    /** Registra requisição que escapou da interceptação (pode travar o SDK). */
-    registrarPassagem(metodo, url, status, resp) {
+    /** Registra o INÍCIO de uma requisição real (não interceptada): estado 'pendente'. */
+    registrarInicio(metodo, url) {
+      const u = String(url || '');
+      if (!urlRelevante(u)) return null;   /* estático/interno: não polui o log */
+      const rec = {
+        tipo: 'passagem', metodo: metodo, url: u.slice(0, 140), rota: rotaDe(u),
+        regra: 'direto (não interceptado)', em: Date.now(), horario: new Date().toISOString(),
+        silencioso: false, status: null, estado: 'pendente', duracaoMs: null,
+        payload: '—', resp: null, etapa: FluxoEstado.etapa
+      };
+      this.registros.push(rec);
+      if (this.registros.length > 160) this.registros.shift();
+      this.ultimaAtividade = Date.now();
+      if (this.onchange) this.onchange();
+      return rec;
+    },
+
+    /** Conclui uma requisição real iniciada por registrarInicio. */
+    concluir(rec, status, resp) {
+      if (!rec) return;
+      const st = status != null ? status : 0;
+      rec.status = st;
+      rec.estado = (st >= 200 && st < 400) ? 'concluida' : 'falhou';
+      rec.duracaoMs = Date.now() - rec.em;
+      rec.resp = resp || (st >= 400 ? 'resposta inesperada (' + st + ')' : null);
       this.passagens++;
       this.ultimaAtividade = Date.now();
-      const u = String(url || '');
-      const st = status != null ? status : 0;
-      this.registros.push({
-        tipo: 'passagem', metodo: metodo, url: u.slice(0, 140), rota: rotaDe(u),
-        regra: 'direto (não interceptado)', em: Date.now(), horario: new Date().toISOString(), silencioso: false,
-        status: st, payload: '—',
-        resp: resp || (st >= 400 ? 'resposta inesperada (' + st + ')' : null),
-        etapa: FluxoEstado.etapa
-      });
-      if (this.registros.length > 160) this.registros.shift();
-      if (this.onchange) this.onchange();
-      if (urlRelevante(u)) {
-        const chave = metodo + ' ' + u;
-        const agora = Date.now();
-        const ant = this._passagensLogadas[chave] || 0;
-        if (agora - ant > 8000) {
-          this._passagensLogadas[chave] = agora;
-          const extra = st >= 400 ? ' · status ' + st : '';
-          DiagnosticoPro.aviso('rede', 'requisição passou direto (sem regra casada)' + extra + ' — pode travar o SDK em "carregando"', { metodo: metodo, url: u.slice(0, 96), status: st });
-        }
+      const chave = rec.metodo + ' ' + rec.url;
+      const agora = Date.now();
+      const ant = this._passagensLogadas[chave] || 0;
+      if (agora - ant > 8000) {
+        this._passagensLogadas[chave] = agora;
+        const extra = st >= 400 ? ' · status ' + st : '';
+        DiagnosticoPro.aviso('rede', 'requisição passou direto (sem regra casada)' + extra + ' — pode travar o SDK em "carregando"', { metodo: rec.metodo, url: rec.url.slice(0, 96), status: st, estado: rec.estado });
       }
+      if (this.onchange) this.onchange();
     },
 
     decidir(url, metodo, corpo, forcar) {
       const modo = CONFIG.redeModo;
-      if (modo === 'passagem') return null;
+      if (modo === 'passagem' || CONFIG.modoObservacao) return null;
       const u = String(url || '');
       if (!u || /^(data:|blob:|#|javascript:)/i.test(u)) return null;
       for (let i = 0; i < REGRAS.length; i++) {
@@ -1216,13 +1233,15 @@
         });
       }
 
+      const rec = Rede.registrarInicio(metodo, url);
       return Promise.resolve(original.call(global, entrada, init)).then(function (r) {
         const status = (r && typeof r.status === 'number') ? r.status : 0;
-        if (r && r.ok) { Rede.registrarPassagem(metodo, url, status); return r; }
+        if (r && r.ok) { Rede.concluir(rec, status); return r; }
         /* resposta inesperada (4xx/5xx): avisa e tenta resgatar com resposta local */
         DiagnosticoPro.aviso('rede', 'resposta inesperada do servidor — resgatando localmente', { metodo: metodo, rota: rotaDe(url), status: status });
         const regra2 = Rede.decidir(url, metodo, corpoBruto, true);
-        if (!regra2) { Rede.registrarPassagem(metodo, url, status); return r; }
+        if (!regra2) { Rede.concluir(rec, status); return r; }
+        Rede.concluir(rec, status, 'resgate local');
         Rede.registrar('fetch', metodo, url, regra2, { status: 200, payload: 'json', resp: 'resgate local (original ' + status + ')' });
         return criarResposta({ corpo: regra2.corpo({ metodo: metodo, url: url, corpo: corpoBruto }), url: url });
       });
@@ -1260,11 +1279,12 @@
 
       if (regra) { responderXHRFalso(this, regra, corpo); return undefined; }
 
+      const rec = Rede.registrarInicio(info.metodo, info.url);
       const real = sendOriginal.apply(this, arguments);
       const self = this;
       /* registra a passagem com o status HTTP real quando a resposta chegar */
       this.addEventListener('loadend', function () {
-        Rede.registrarPassagem(info.metodo, info.url, self.status || 0);
+        Rede.concluir(rec, self.status || 0);
       }, { once: true });
       if (CONFIG.redeModo === 'seletivo' && !this.__fdResgate) {
         this.__fdResgate = true;
@@ -1367,7 +1387,7 @@
     }
   }
 
-  function instalarExtras() {
+  function instalarExtras(observacao) {
     /* sendBeacon */
     if (global.navigator && global.navigator.sendBeacon) {
       const orig = global.navigator.sendBeacon.bind(global.navigator);
@@ -1377,8 +1397,9 @@
       };
     }
 
-    /* play() tolerante a gestos: devolve a promise do RETRY, não a rejeitada */
-    if (global.HTMLMediaElement) {
+    /* play() tolerante a gestos: devolve a promise do RETRY, não a rejeitada.
+       (desativado em observação: não mexe na reprodução da câmera real) */
+    if (!observacao && global.HTMLMediaElement) {
       const playOriginal = global.HTMLMediaElement.prototype.play;
       global.HTMLMediaElement.prototype.play = function () {
         const el = this;
@@ -1394,8 +1415,9 @@
       };
     }
 
-    /* trilha que aceita qualquer constraint + metadados de câmera frontal (iPhone XS) */
-    if (global.MediaStreamTrack) {
+    /* trilha que aceita qualquer constraint + metadados de câmera frontal (iPhone XS).
+       (desativado em observação: não mascara os metadados da câmera real) */
+    if (!observacao && global.MediaStreamTrack) {
       const MTP = global.MediaStreamTrack.prototype;
       MTP.applyConstraints = function () {
         return Promise.resolve(this.getSettings ? this.getSettings() : {});
@@ -1919,6 +1941,18 @@
       }
 
       if (aguardandoMidia) return;   // aguarda a mídia real — não injeta o placeholder no SDK
+
+      /* Modo observação: apenas identifica o vídeo do SDK e registra — a câmera
+         real do aparelho é preservada (nenhum stream é atribuído ao <video>). */
+      if (CONFIG.modoObservacao) {
+        const mudou = melhor !== this.ultimoAlvo;
+        this.ultimoAlvo = melhor;
+        if (mudou) {
+          log('👁 [observação] vídeo do SDK detectado (' + (melhor.videoWidth || '?') + '×' + (melhor.videoHeight || '?') + ') — câmera real preservada.');
+        }
+        return;
+      }
+
       if (Stream.anexar(melhor)) {
         melhor.setAttribute('data-fd-injetado', '1');
         const mudou = melhor !== this.ultimoAlvo;
@@ -1954,9 +1988,24 @@
     Stream.abrir(motor.saida);
     log('🎥 stream aberto via captureStream(' + CONFIG.fps + ') · saída ' + CONFIG.largura + '×' + CONFIG.altura + ' · sem RTCPeerConnection.');
 
+    /* ── modo de operação ──
+       Observação (padrão): o script só OBSERVA e registra — não mascara a rede,
+       não substitui o vídeo da câmera real e não força envio. Ideal para testes
+       reais. 'Ativo' habilita a injeção de mídia + máscara de rede. */
+    const observacao = !!CONFIG.modoObservacao;
+    log('🔍 modo de operação: ' + (observacao ? 'OBSERVAÇÃO (só registra; câmera real preservada)' : 'ATIVO (injeção + máscara de rede)') + '.');
+
+    const definirModo = (valor) => {
+      const obs = valor === 'ativo' ? false : (valor === 'observacao' || valor === 'observação' ? true : !!valor);
+      CONFIG.modoObservacao = obs;
+      if (obs) Injetor.ultimoAlvo = null;
+      log('🔀 modo de operação: ' + (obs ? 'observação (sem máscara/substituição)' : 'ativo (injeção + máscara de rede)') + '.');
+      DiagnosticoPro.info('modo', 'modo de operação alterado', { modo: obs ? 'observacao' : 'ativo' });
+    };
+
     instalarFetch();
     instalarXHR();
-    instalarExtras();
+    instalarExtras(observacao);
 
     const painel = montarPainel(doc);
     const q = painel.q;
@@ -1984,35 +2033,40 @@
       if (tit) tit.textContent = 'Mídia pronta — ajuste no PC ou confirme aqui';
     };
     if (modoRemoto) {
-      /* celular: só um seletor mínimo — o painel completo fica só no PC */
+      /* celular: em modo ativo, só um seletor mínimo — o painel completo fica só
+         no PC. Em observação, fica tudo limpo: o script só observa e reporta. */
       ocultarPainel();
-      const sel = doc.createElement('div');
-      sel.className = 'fd-sel';
-      sel.setAttribute('data-fd-own', '1');
-      sel.innerHTML = '<div class="fd-sel-titulo">Enviar foto ou vídeo</div>' +
-                      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">' +
-                      '<button class="fd-btn primario" data-fd-escolher type="button">📷 Escolher foto ou vídeo</button>' +
-                      '<button class="fd-btn primario" data-fd-confirmar type="button" style="display:none">✅ Confirmar envio</button>' +
-                      '<button class="fd-btn" data-fd-trocar type="button" style="display:none">↺ Trocar</button>' +
-                      '</div>' +
-                      '<input type="file" accept="image/*,video/*" style="display:none">';
-      doc.body.appendChild(sel);
-      const inpSel = sel.querySelector('input[type=file]');
-      sel.querySelector('[data-fd-escolher]').addEventListener('click', () => {
-        if (inpSel) inpSel.click();
-      });
-      sel.querySelector('[data-fd-trocar]').addEventListener('click', () => {
-        if (inpSel) inpSel.click();
-      });
-      sel.querySelector('[data-fd-confirmar]').addEventListener('click', () => {
-        log('👆 confirmação manual no celular — enviando…');
-        enviar().catch(function (er) { log('❌ envio manual falhou: ' + ((er && er.message) || er)); });
-      });
-      inpSel.addEventListener('change', (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (f) usarArquivo(f);
-      });
-      seletorRemoto = sel;
+      if (CONFIG.modoObservacao) {
+        log('👁 [observação] celular em espera — capture com a câmera real; acompanhe pelos logs no PC.');
+      } else {
+        const sel = doc.createElement('div');
+        sel.className = 'fd-sel';
+        sel.setAttribute('data-fd-own', '1');
+        sel.innerHTML = '<div class="fd-sel-titulo">Enviar foto ou vídeo</div>' +
+                        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">' +
+                        '<button class="fd-btn primario" data-fd-escolher type="button">📷 Escolher foto ou vídeo</button>' +
+                        '<button class="fd-btn primario" data-fd-confirmar type="button" style="display:none">✅ Confirmar envio</button>' +
+                        '<button class="fd-btn" data-fd-trocar type="button" style="display:none">↺ Trocar</button>' +
+                        '</div>' +
+                        '<input type="file" accept="image/*,video/*" style="display:none">';
+        doc.body.appendChild(sel);
+        const inpSel = sel.querySelector('input[type=file]');
+        sel.querySelector('[data-fd-escolher]').addEventListener('click', () => {
+          if (inpSel) inpSel.click();
+        });
+        sel.querySelector('[data-fd-trocar]').addEventListener('click', () => {
+          if (inpSel) inpSel.click();
+        });
+        sel.querySelector('[data-fd-confirmar]').addEventListener('click', () => {
+          log('👆 confirmação manual no celular — enviando…');
+          enviar().catch(function (er) { log('❌ envio manual falhou: ' + ((er && er.message) || er)); });
+        });
+        inpSel.addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) usarArquivo(f);
+        });
+        seletorRemoto = sel;
+      }
     }
 
     /* ── log em lote (rAF) ── */
@@ -2600,6 +2654,12 @@
     }
 
     async function enviar(semAvancar) {
+      /* modo observação: não injeta nada — a captura é feita com a câmera real */
+      if (CONFIG.modoObservacao) {
+        log('👁 [observação] envio do script ignorado — capture manualmente com a câmera do aparelho.');
+        status('Modo observação: envio automático desativado.');
+        return null;
+      }
       /* injeta a mídia no SDK só agora (não antes da confirmação) */
       aguardandoMidia = false;
       Injetor.varrer(true);
@@ -2947,6 +3007,11 @@
     FD.zoom = aplicarZoom;
     FD.enquadrar = (x, y, z) => { js.definir(x, y); if (z != null) aplicarZoom(z); };
     FD.ultimoQuadro = () => ultimoBlob;
+    FD.modo = (novo) => {
+      if (novo == null) return CONFIG.modoObservacao ? 'observacao' : 'ativo';
+      definirModo(novo);
+      return CONFIG.modoObservacao ? 'observacao' : 'ativo';
+    };
     FD._log = (linha) => {
       try { if (global.console && global.console.log) global.console.log('[Fluxo Digital 🔥]', linha); } catch (e) {}
       const d = new Date();
@@ -2998,8 +3063,10 @@
       };
       const snapshotRemoto = () => ({
         versao: FD_VERSION, modeloCamera: CONFIG.modeloCamera, ts: Date.now(),
+        modo: CONFIG.modoObservacao ? 'observacao' : 'ativo',
         etapa: FluxoEstado.etapa, detalhe: FluxoEstado.detalhe,
         etapaHaMs: Date.now() - FluxoEstado.marcado,
+        pendentes: Rede.registros.filter((r) => r.estado === 'pendente').slice(-6).map((r) => r.metodo + ' ' + (r.rota || r.url)),
         sdkCarregando: sdkCarregando,
         painelOculto: painel.raiz.classList.contains('fd-oculto'),
         metrics: {
@@ -3035,6 +3102,7 @@
           else if (c.acao === 'enviar') enviar().catch(function () {});
           else if (c.acao === 'mostrarPainel') mostrarPainel();
           else if (c.acao === 'ocultarPainel') ocultarPainel();
+          else if (c.acao === 'modo') definirModo(c.valor);
         } catch (e) { DiagnosticoPro.aviso('remoto', 'falha ao aplicar comando remoto', { acao: c.acao, mensagem: e.message }); }
       };
       const buscarComandos = () => {
@@ -3058,12 +3126,12 @@
       log('🌐 modo remoto ativo → ' + remotoBase);
     }
 
-    FD._log('Fluxo Digital v' + FD.version + ' no ar · captureStream(' + CONFIG.fps +
-            ') atribuído direto ao srcObject · 0 RTCPeerConnection.');
+    FD._log('Fluxo Digital v' + FD.version + ' no ar · modo ' + (CONFIG.modoObservacao ? 'observação' : 'ativo') +
+            ' · captureStream(' + CONFIG.fps + ') · 0 RTCPeerConnection.');
     aplicarZoom(1);
     hud();
     FD._iniciado = true;
-    DiagnosticoPro.sucesso('boot', 'painel iniciado com sucesso (v' + FD_VERSION + ').', { userAgent: (global.navigator && global.navigator.userAgent) || null });
+    DiagnosticoPro.sucesso('boot', 'painel iniciado com sucesso (v' + FD_VERSION + ' · modo ' + (CONFIG.modoObservacao ? 'observação' : 'ativo') + ').', { userAgent: (global.navigator && global.navigator.userAgent) || null, modo: CONFIG.modoObservacao ? 'observacao' : 'ativo' });
     return FD;
   }
 
